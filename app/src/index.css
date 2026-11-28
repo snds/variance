@@ -40,6 +40,17 @@
 .glyph-stage .c-hit { fill: none; stroke: transparent; stroke-width: 16; vector-effect: non-scaling-stroke; cursor: pointer; }
 .glyph-stage .c-hit:hover + .c-hover, .glyph-stage .c-hit:focus-visible { stroke: var(--state-hover); }
 .glyph-stage .c-pin { fill: var(--c-glyph-held); }
+/* Before / preview: the outline as it opened stays behind as a faint ghost; a preview draws in the selection colour. */
+.glyph-stage .c-ghost { fill: none; stroke: var(--text-label); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.glyph-stage .c-ink.preview { fill: var(--c-glyph-held); opacity: 0.85; }
+/* Issue markers: yellow is "needs you". */
+.glyph-stage .c-issue { cursor: pointer; }
+.glyph-stage .c-issue-dot { fill: var(--severity-concerning-fill); stroke: var(--surface-raised); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.glyph-stage .c-issue text { fill: var(--severity-concerning-on-fill); font: 600 30px var(--font-sans, system-ui); pointer-events: none; }
+.glyph-stage .c-issue.away { opacity: 0.4; }
+.glyph-stage .c-issue-ring { fill: none; stroke: var(--severity-concerning-fill); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.glyph-stage .c-issue-ring.preview { stroke: var(--c-glyph-held); stroke-dasharray: 6 4; }
+.glyph-stage .c-issue:focus-visible .c-issue-dot { stroke: var(--line-focus); stroke-width: 3; }
 .glyph-stage .c-only-yours { fill: var(--c-glyph-ref); }
 .glyph-stage .c-only-ours { fill: var(--c-glyph-miss); }
 @media (prefers-reduced-motion: no-preference) { .glyph-stage path { transition: d var(--motion-fast) var(--motion-ease); } }

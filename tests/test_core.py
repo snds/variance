@@ -98,3 +98,26 @@ def test_reimport_preview_and_exclude(tmp_path):
     s = st.settings("lock"); s["exclude"] = True; st.save_settings("lock", s)
     b = F.build(st)
     assert b["ok"] and b["icons"] == 1 and b["excluded"][0]["name"] == "lock"
+
+def test_findings_located_and_fixes_tried(tmp_path):
+    """Every warning has a spot on the glyph; suggested fixes are tried before they're offered;
+    preview changes nothing on disk; deciding a side clears 'rule unsure'."""
+    import os
+    from variance import project as P, checks as C, suggest as SG, server as SV
+    ex = os.path.join(os.path.dirname(__file__), "..", "examples", "lucide")
+    st = P.Set.create(str(tmp_path / "s"), "T")
+    for n in ("sun.svg", "calendar.svg"):
+        st.add_icon(n, open(os.path.join(ex, n)).read())
+    fs = C.findings(st, "sun")
+    gap = next(f for f in fs if f["code"] == "gap")
+    assert gap["where"] and gap["value"] < gap["limit"] and gap["other"]
+    r = SG.suggest(st, "sun", gap)
+    assert r["fixes"] and r["fixes"][0]["clears"] and r["fixes"][0]["after"] >= gap["limit"]
+    before = st.settings("sun")
+    pv = SV.preview(st, "sun", {"edits": r["fixes"][0]["edits"], "wght": 700})
+    assert pv["after"] < pv["before"] and st.settings("sun") == before
+    SV.edit(st, "sun", {"action": "batch", "edits": r["fixes"][0]["edits"]})
+    assert len(C.findings(st, "sun")) == pv["after"]
+    un = next(f for f in C.findings(st, "calendar") if f["code"] == "unsure")
+    SV.edit(st, "calendar", {"action": "batch", "edits": SG.suggest(st, "calendar", un)["fixes"][0]["edits"]})
+    assert not any(f["code"] == "unsure" and f["part"] == un["part"] for f in C.findings(st, "calendar"))

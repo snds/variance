@@ -6,7 +6,7 @@ and git can track it.
 """
 import os, json, re, threading, webbrowser, mimetypes, urllib.parse, copy
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from . import geom, model as M, checks as C, fontbuild as F, fit as FT, raster as R, project as P
+from . import geom, model as M, checks as C, fontbuild as F, fit as FT, raster as R, project as P, suggest as SG
 
 APP_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app")
 DIST_DIR = os.path.join(APP_DIR, "dist")
@@ -124,8 +124,11 @@ def _prune(settings):
     if "ends" in settings and not settings["ends"]: settings.pop("ends")
     return settings
 
-def edit(st, n, body):
-    act = body["action"]; s = st.settings(n)
+PURE = ("pin", "amount", "clear", "ends")     # edits that only change settings, so they can be previewed
+
+def apply_edit(st, n, s, body):
+    """Apply one settings-only edit to the dict `s` in place (no saving)."""
+    act = body["action"]
     if act == "pin":       # intent: which side holds; scope along wght or at one weight
         e = _seg(s, body["part"], body["ci"], body["si"]); h = e.setdefault("hold", {})
         key = "*" if body.get("scope", "along") == "along" else M.wkey(body["wght"])
@@ -151,6 +154,16 @@ def edit(st, n, body):
     elif act == "ends":
         en = s.setdefault("ends", {}).setdefault(body["part"], {}).setdefault(str(body["ci"]), {})
         en[M.wkey(body["wght"])] = [float(body["start"]), float(body["end"])]
+    else:
+        raise ValueError(f"Unknown action {act}")
+    return _prune(s)
+
+def edit(st, n, body):
+    act = body["action"]; s = st.settings(n)
+    if act in PURE:
+        for b in body.get("edits") or [body]: apply_edit(st, n, s, b)
+    elif act == "batch":       # several edits as one change (a suggested fix)
+        for b in body["edits"]: apply_edit(st, n, s, b)
     elif act == "review":
         if body.get("accept"):
             s.pop("review", None); st.save_settings(n, _prune(s))
@@ -192,6 +205,17 @@ def edit(st, n, body):
         return {"error": f"Unknown action {act}"}
     st.save_settings(n, _prune(s))
     return {"ok": True}
+
+def preview(st, n, body):
+    """What the icon would look like, and which issues it would have, with these
+    edits applied. Nothing is saved."""
+    s = st.settings(n)
+    for b in body.get("edits", []): apply_edit(st, n, s, b)
+    ic0 = st.icon(n); ic = M.Icon(n, ic0.parts, s)
+    loc = {"wght": float(body.get("wght", 400)), "FILL": float(body.get("FILL", 0))}
+    fs = C.findings(st, n, ic)
+    return {"all_d": geom.path_d([c for c, _ in M.at(ic, loc, st.style)]), "findings": fs,
+            "before": len(C.findings(st, n)), "after": len(fs)}
 
 # ---- HTTP -------------------------------------------------------------------------
 
@@ -264,8 +288,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"ok": True})
                 if p == "/api/build":
                     s = F.build(self.st, include_review=body.get("include_review", True)); s.pop("glyphs", None); return self._send(200, s)
-                m = re.match(r"^/api/icon/([a-z0-9_]+)/edit$", p)
-                if m: return self._send(200, edit(self.st, m.group(1), body))
+                m = re.match(r"^/api/icon/([a-z0-9_]+)/(edit|preview|suggest)$", p)
+                if m:
+                    fn = {"edit": edit, "preview": preview, "suggest": lambda st, n, b: SG.suggest(st, n, b["finding"])}[m.group(2)]
+                    return self._send(200, fn(self.st, m.group(1), body))
             return self._send(404, {"error": "not found"})
         except Exception as e:
             import traceback; traceback.print_exc()
