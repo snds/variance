@@ -1,0 +1,16 @@
+{
+  "order": ["lucide", "tabler", "heroicons", "phosphor", "material-symbols"],
+  "sets": {
+    "lucide": {"name": "Lucide", "kind": "2 px strokes", "license": "ISC", "source": "lucide-static",
+               "tests": "Strokes import exactly. A good first look.", "preview": ["house", "lock", "star", "camera"]},
+    "tabler": {"name": "Tabler", "kind": "2 px strokes", "license": "MIT", "source": "@tabler/icons 3.53.0 (outline)",
+               "tests": "Same concepts as Lucide, drawn a little differently.", "preview": ["house", "heart", "clock", "settings"]},
+    "heroicons": {"name": "Heroicons", "kind": "1.5 px strokes", "license": "MIT", "source": "heroicons 2.2.0 (24/outline)",
+                  "tests": "Thinner strokes, so the thin-weight checks matter more.", "preview": ["house", "eye", "folder", "sun"]},
+    "phosphor": {"name": "Phosphor", "kind": "filled outlines", "license": "MIT", "source": "@phosphor-icons/core 2.1.1 (regular)",
+                 "tests": "Outlines only, no strokes. Variance keeps them as solids.", "preview": ["house", "star", "camera", "lock"]},
+    "material-symbols": {"name": "Material Symbols", "kind": "filled outlines, with Google's wght 100 and 700 as references", "license": "Apache 2.0",
+                         "source": "@material-symbols/svg-100, svg-400, svg-700 0.49.0 (outlined)",
+                         "tests": "Each icon is scored against Google's own thin and bold drawings.", "preview": ["house", "settings", "star", "lock"]}
+  }
+}

@@ -23,7 +23,8 @@ NO_FIX = {
 
 def key(f):
     """Identity of an issue across trials: same kind, same place."""
-    return (f["code"], f.get("part"), f.get("other"), f.get("ci"), f.get("si") if f["code"] == "thin" else None)
+    loc = f.get("loc") or {}
+    return (f["code"], f.get("part"), f.get("other"), f.get("ci"), f.get("si") if f["code"] == "thin" else None, loc.get("wght"), loc.get("FILL"))
 
 def _part(ic, pid):
     return next(p for p in ic.parts if p["id"] == pid)

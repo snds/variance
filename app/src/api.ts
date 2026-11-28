@@ -94,4 +94,5 @@ export const preview = (name: string, edits: Record<string, unknown>[], loc: Loc
   api<Preview>(`/api/icon/${name}/preview`, { edits, ...loc })
 
 /** Identity of a finding across reloads: same kind, same place. Mirrors variance/suggest.py `key`. */
-export const findingKey = (f: Finding) => [f.code, f.part ?? "", f.other ?? "", f.ci ?? "", f.code === "thin" ? f.si ?? "" : ""].join("|")
+export const findingKey = (f: Finding) =>
+  [f.code, f.part ?? "", f.other ?? "", f.ci ?? "", f.code === "thin" ? f.si ?? "" : "", f.loc ? `${f.loc.wght}/${f.loc.FILL}` : ""].join("|")

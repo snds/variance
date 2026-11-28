@@ -121,3 +121,15 @@ def test_findings_located_and_fixes_tried(tmp_path):
     un = next(f for f in C.findings(st, "calendar") if f["code"] == "unsure")
     SV.edit(st, "calendar", {"action": "batch", "edits": SG.suggest(st, "calendar", un)["fixes"][0]["edits"]})
     assert not any(f["code"] == "unsure" and f["part"] == un["part"] for f in C.findings(st, "calendar"))
+
+def test_sample_sets(tmp_path):
+    """Every sample imports without failures, keeps its license, and reopening doesn't re-import."""
+    from variance import samples as SM
+    rows = SM.listing(str(tmp_path))
+    assert [r["id"] for r in rows] == ["lucide", "tabler", "heroicons", "phosphor", "material-symbols"]
+    for r in rows:
+        assert all(r["preview"]) and r["license"]
+        st, created = SM.open_sample(str(tmp_path), r["id"])
+        assert created and len(st.names()) == r["icons"] and os.path.exists(os.path.join(st.root, "LICENSE"))
+    st, created = SM.open_sample(str(tmp_path), "material-symbols")
+    assert not created and sorted(st.references("house")) == [100, 700]

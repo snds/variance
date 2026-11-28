@@ -6,7 +6,7 @@ and git can track it.
 """
 import os, json, re, threading, webbrowser, mimetypes, urllib.parse, copy
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from . import geom, model as M, checks as C, fontbuild as F, fit as FT, raster as R, project as P, suggest as SG
+from . import geom, model as M, checks as C, fontbuild as F, fit as FT, raster as R, project as P, suggest as SG, samples as SM
 
 APP_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app")
 DIST_DIR = os.path.join(APP_DIR, "dist")
@@ -239,6 +239,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query); p = u.path
         try:
             if p == "/api/state": return self._send(200, state(self.st, self.home))
+            if p == "/api/samples": return self._send(200, {"samples": SM.listing(self.home)})
             if not p.startswith(("/api/", "/builds/")):
                 if not os.path.isdir(DIST_DIR):
                     return self._send(200, NO_BUILD, "text/html; charset=utf-8")
@@ -276,6 +277,11 @@ class Handler(BaseHTTPRequestHandler):
                     st = P.Set(body["root"])
                     if st.meta is None: return self._send(404, {"error": "That folder doesn't hold a set."})
                     Handler.st = st; return self._send(200, {"ok": True})
+                if p == "/api/sets/sample":
+                    if not self.home: return self._send(409, {"error": "There's no folder for sets. Start Variance with one."})
+                    try: Handler.st, created = SM.open_sample(self.home, body.get("id", ""))
+                    except KeyError: return self._send(404, {"error": "That sample isn't available."})
+                    return self._send(200, {"ok": True, "root": Handler.st.root, "created": created})
                 if self.st is None: return self._send(409, {"error": "No set is open."})
                 if p == "/api/import/preview":
                     return self._send(200, {"rows": [self.st.preview_import(f["name"], f["text"]) for f in body.get("files", [])]})
