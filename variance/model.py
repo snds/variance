@@ -11,6 +11,7 @@ numbers are not public): a stroke drawn at width W0 is 0.34 W0 at wght 100
 and 1.66 W0 at wght 700.
 """
 import math
+import numpy as np
 from . import geom, source as S
 
 AXES = {"wght": (100, 400, 700), "FILL": (0, 1)}
@@ -37,6 +38,57 @@ class Icon:
         self.name = name; self.parts = parts; self.settings = settings or {}
         self.sk = {p["id"]: S.skeleton(p) for p in parts}
         self._counter = {}
+        self.issues = set()     # structure problems met while drawing (construct.py)
+
+    # ---- which contours of a filled shape are holes
+    def solid_holes(self, pid):
+        """Contours of a solid part that bound a hole, read from the source's
+        own nonzero fill: just inside the contour (on the side its area
+        lies) the source is empty. Decided once from the source."""
+        key = ("holes", pid)
+        if key not in self._counter:
+            from . import construct as K
+            sk = self.sk[pid]
+            polys = [[geom.bez(s, k / 8) for s in segs for k in range(8)] for segs, closed, dot in sk if segs]
+            holes = set()
+            for ci, (segs, closed, dot) in enumerate(sk):
+                if not segs or len(sk) < 2: continue
+                poly = [geom.bez(s, k / 8) for s in segs for k in range(8)]
+                inward = "left" if geom.signed_area(poly) < 0 else "right"   # y down: area < 0 runs anticlockwise on screen
+                votes = 0
+                for s0 in segs[:4]:
+                    m = geom.bez(s0, 0.5); nl = geom.left_of(geom.tangent(s0, 0.5))
+                    sg = 1 if inward == "left" else -1
+                    probe = (m[0] + nl[0] * 2 * sg, m[1] + nl[1] * 2 * sg)
+                    if not _inside(probe, poly): sg = -sg; probe = (m[0] + nl[0] * 2 * sg, m[1] + nl[1] * 2 * sg)
+                    votes += 1 if K.winding([probe], polys)[0] == 0 else -1
+                if votes > 0: holes.add(ci)
+            self._counter[key] = holes
+        return self._counter[key]
+
+    def hole_parent(self, pid, ci):
+        """The contour of the same part that a hole sits in (the smallest
+        one around it), or None."""
+        sk = self.sk[pid]; segs = sk[ci][0]
+        p = geom.bez(segs[0], 0.0); best = None
+        for cj, (sj, cl, d) in enumerate(sk):
+            if cj == ci or not sj: continue
+            poly = [geom.bez(s, k / 8) for s in sj for k in range(8)]
+            if _inside(p, poly):
+                a = abs(geom.signed_area(poly))
+                if best is None or a < best[0]: best = (a, cj)
+        return best[1] if best else None
+
+    def keeps_counter(self, pid, ci, style):
+        """A detail's own counter stays open at FILL 1: when the detail turns
+        to a knockout, its counter is what shows as ink inside it."""
+        if ci is None: return False
+        return (pid, ci) in self.plan(style)["details"]
+
+    def degenerate(self, pid, ci):
+        segs = self.sk[pid][ci][0]
+        poly = [geom.bez(s, k / 8) for s in segs for k in range(8)]
+        return len(segs) < 2 or abs(geom.signed_area(poly)) < 4.0     # a zero-area sliver some exports leave behind
 
     # ---- which side of a closed contour is its counter
     def counter_side(self, pid, ci):
@@ -81,6 +133,48 @@ class Icon:
         return (0.0, 0.0), {"tier": "Style", "why": "Ends follow the width"}
 
     # ---- outlines ---------------------------------------------------------------
+    def solid_grow(self, w):
+        """How far a filled shape's edges move at wght w: half the change in
+        its own line weight, so outlined art thins and thickens like strokes."""
+        T = self.solid_weight()
+        return (T * piecewise(w, WIDTH_FACTOR) - T) / 2
+
+    def solid_weight(self):
+        """The line weight a filled (outlined) drawing was drawn at: twice the
+        typical distance from its ridges to its edge, from the source alone.
+        80 units (2 px at 24) when there's nothing to measure."""
+        if getattr(self, "_solid_w", None) is None:
+            from . import raster as R
+            from scipy import ndimage as ndi
+            solids = [p for p in self.parts if p["kind"] != "stroke" and not (p.get("role") or {}).get("knockout")]
+            T = 80.0
+            if solids:
+                m = R.mask(R.parts_polys(solids))
+                if m.sum() > 50:
+                    d = ndi.distance_transform_edt(m)
+                    ridge = (d == ndi.maximum_filter(d, size=5)) & (d >= 2)
+                    if ridge.sum() >= 10:
+                        T = float(np.clip(2 * np.median(d[ridge]) * (960.0 / R.RES), 20.0, 160.0))
+                        T = round(T / 2) * 2.0          # steady to small raster changes
+            self._solid_w = T
+        return self._solid_w
+
+    def counter_polygon(self, part, ci, style):
+        """A closed stroke's counter at the default, as points."""
+        for c, info in self.part_contours(part, ci, DEFAULT, style):
+            if info["role"] == "counter": return c
+        return []
+
+    def is_hole(self, part, ci):
+        return part["kind"] != "stroke" and ci in self.solid_holes(part["id"])
+
+    def plan(self, style):
+        """Cuts and FILL details, decided once at the default (construct.py)."""
+        if getattr(self, "_plan_style", None) != style:
+            from . import construct as K
+            self._plan = K.plan(self, style); self._plan_style = style
+        return self._plan
+
     def outline(self, loc, style):
         """[(contour points, info)] at a location. info: part, ci, role
         ('ink' | 'counter' | 'knockout'). Ink runs one way, counters and
@@ -91,34 +185,93 @@ class Icon:
             base = self._raw(DEFAULT, style)
             self._flip = [(geom.signed_area(c) < 0) != (info["role"] != "ink") for c, info in base]
             self._flip_style = style
+            for i, (c, info) in enumerate(base):     # a FILL twin runs against its detail, whatever its own shape
+                if "twin_of" in info: self._flip[i] = self._flip[info["twin_of"]]
         raw = self._raw(loc, style)
         return [((c[::-1] if f else c), info) for (c, info), f in zip(raw, self._flip)]
 
     def _raw(self, loc, style):
+        from . import construct as K
         w = loc.get("wght", 400); fill = loc.get("FILL", 0)
-        out = []
+        P = self.plan(style); out = []; zones = {}
         for part in self.parts:
             role = part.get("role") or {}
+            if part["id"] in P["cutters"] and (role.get("hidden") or part["kind"] == "stroke" and role.get("knockout")):
+                continue                                        # a hidden cutter or a knockout stroke only removes ink
             for ci, (segs, closed, dot) in enumerate(self.sk[part["id"]]):
-                info = {"part": part["id"], "ci": ci, "role": "ink"}
-                if part["kind"] == "stroke":
-                    W = self.width(part, w)
-                    if dot is not None or not segs:
-                        out.append((geom.dot_contour(dot or (0, 0), W / 2), info)); continue
-                    sd = [self.sides(part, ci, si, w, style) for si in range(len(segs))]
-                    cs = geom.stroke_contours(segs, closed, lambda si: sd[si][0], lambda si: sd[si][1],
-                                              part.get("cap", "butt"), part.get("join", "round"), self.ends(part, ci, w)[0])
-                    if closed:
-                        outer, inner = (cs[0], cs[1]) if self.counter_side(part["id"], ci) == "right" else (cs[1], cs[0])
-                        if fill and not role.get("open"):
-                            inner = _collapse(inner, fill)
-                        out.append((outer, info)); out.append((inner, dict(info, role="counter")))
-                    else:
-                        out.append((cs[0], info))
-                else:
-                    if not segs: continue
-                    g = (80.0 * piecewise(w, WIDTH_FACTOR) - 80.0) / 2      # solids grow by half the width change
-                    out.append((geom.solid_contour(segs, lambda si: g), dict(info, role="knockout" if role.get("knockout") else "ink")))
+                cut = P["cuts"].get((part["id"], ci))
+                if cut:
+                    cid = cut["cutter"]
+                    if cid not in zones:
+                        cp = next(q for q in self.parts if q["id"] == cid)
+                        zones[cid] = K.zone(self, cp, w, style)
+                    out.extend(self._pieces(part, ci, segs, closed, cut, zones[cid], w, style)); continue
+                cs = self.part_contours(part, ci, loc, style)
+                if (part["id"], ci) in P["details"]:
+                    start = len(out)
+                    out.extend((_collapse(c, fill) if fill else c, i) for c, i in cs)
+                    for j, (c, i) in enumerate(cs):         # twins: collapsed at FILL 0, the detail's shape at FILL 1
+                        out.append((list(reversed(_collapse(c, 1 - fill) if fill < 1 else c)),
+                                    dict(i, role="knockout", twin_of=start + j, fill_rule=True)))
+                    continue
+                out.extend(cs)
+        return out
+
+    def part_contours(self, part, ci, loc, style):
+        """One contour of one part, as drawn with no cuts and no FILL rule."""
+        w = loc.get("wght", 400); fill = loc.get("FILL", 0)
+        role = part.get("role") or {}
+        segs, closed, dot = self.sk[part["id"]][ci]
+        ko = bool(role.get("knockout"))
+        info = {"part": part["id"], "ci": ci, "role": "knockout" if ko else "ink"}
+        if part["kind"] == "stroke":
+            W = self.width(part, w)
+            if dot is not None or not segs:
+                return [(geom.dot_contour(dot or (0, 0), W / 2), info)]
+            sd = [self.sides(part, ci, si, w, style) for si in range(len(segs))]
+            cs = geom.stroke_contours(segs, closed, lambda si: sd[si][0], lambda si: sd[si][1],
+                                      part.get("cap", "butt"), part.get("join", "round"), self.ends(part, ci, w)[0])
+            if closed:
+                outer, inner = (cs[0], cs[1]) if self.counter_side(part["id"], ci) == "right" else (cs[1], cs[0])
+                if fill and not role.get("open") and not self.keeps_counter(part["id"], ci, style):
+                    inner = _collapse(inner, fill)
+                return [(outer, info), (inner, dict(info, role="ink" if ko else "counter"))]
+            return [(cs[0], info)]
+        if not segs or self.degenerate(part["id"], ci): return []
+        g = self.solid_grow(w)
+        if ci in self.solid_holes(part["id"]):
+            # a hole in a filled shape: its edge is ink's edge, so it moves into
+            # the hole as weight grows, and closes up at FILL 1 like a counter
+            c = geom.solid_contour(segs, lambda si: -g)
+            if fill and not role.get("open") and not self.keeps_counter(part["id"], self.hole_parent(part["id"], ci), style):
+                c = _collapse(c, fill)
+            return [(c, dict(info, role="ink" if ko else "counter"))]
+        return [(geom.solid_contour(segs, lambda si: g), info)]
+
+    def _pieces(self, part, ci, segs, closed, cut, z, w, style):
+        """A stroke contour split by a cutter: one open piece per run outside
+        the zone. Which segments each piece spans is fixed at the default;
+        only where it starts and ends moves."""
+        from . import construct as K
+        cr, _ = K.crossings(segs, closed, z)
+        us = K.match(cr, cut, len(segs), closed)
+        if us is None:
+            # the cutter crosses a different number of times here: keep the
+            # default's crossings so the structure holds, and say so
+            self.issues.add(("crossings", part["id"], ci, w))
+            us = cut["u_default"]
+        n = len(segs); out = []
+        cap = part.get("cap", "butt"); join = part.get("join", "round")
+        for j, pc in enumerate(cut["pieces"]):
+            u0 = us[pc["k0"]] if pc["k0"] is not None and pc["k0"] < len(us) else 0.0
+            u1 = us[pc["k1"]] if pc["k1"] is not None and pc["k1"] < len(us) else float(n)
+            ps = K.piece_segments(segs, closed, u0, u1, pc["span"])
+            sd = [self.sides(part, ci, si, w, style) for si in pc["span"]]
+            e = self.ends(part, ci, w)[0]
+            ring = K.piece_ring(ps, lambda k: sd[k][0], lambda k: sd[k][1], cap, join,
+                                pc["cut0"], pc["cut1"], (0.0 if pc["cut0"] else e[0], 0.0 if pc["cut1"] else e[1]), z,
+                                src=[segs[i] for i in pc["span"]])
+            out.append((ring, {"part": part["id"], "ci": ci, "role": "ink", "piece": j}))
         return out
 
 def _held(side, W, W0):

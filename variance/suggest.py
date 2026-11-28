@@ -14,8 +14,10 @@ from . import geom, model as M, checks as C
 # Issues no setting can fix, in plain words.
 NO_FIX = {
     "compat": "The masters can't be matched point for point. This comes from the source drawing: redraw the part, or leave the icon out of builds.",
-    "unsupported": "Cuts and knockouts aren't built yet, so no setting can fix this. Leave the icon out of builds for now.",
-    "fill-detail": "No setting can fix this yet. The knockout rule isn't built. Mark the outer shape open in the source, or accept that the filled version loses this detail.",
+    "unsupported": "This cut can't be built: a cut through a filled shape, or two cutters on one stroke. Draw the filled shape as a stroke, or merge the cutters into one layer.",
+    "unclean": "The knockout or cut draws differently from the booleans. Usually a knockout sits over two overlapping parts; move it so it only covers one, or make it a cut on the part it should remove ink from.",
+    "drift": "The master strays from your drawing. If a counter filled in, check the source's holes run opposite to the outside (or re-export with live strokes). If a detail is missing, it may be thinner than the joins allow.",
+    "fill-detail": "This detail only partly sits inside the shape around it, so the FILL rule can't tell what to knock out. Move it fully inside, mark the outer shape open, or accept that FILL 1 loses it.",
     "score": "Fit to the drawing turns your reference into settings. Open Fit to compare and apply.",
 }
 

@@ -54,6 +54,10 @@ def contours_of(d):
     out = []
     for segs, closed in zip(pen.contours, pen.closed):
         keep = [s for s in segs if _seg_len(s) > 1e-6]
+        if keep and sum(_seg_len(s) for s in keep) < 2.0:
+            # a tiny loop drawn to mark a dot (Heroicons' "h.008v.008"): a dot
+            xs = [s[0][0] for s in keep]; ys = [s[0][1] for s in keep]
+            out.append(([], False, (sum(xs) / len(xs), sum(ys) / len(ys)))); continue
         if keep:
             gap = math.dist(keep[0][0], keep[-1][3])
             if gap < 1.0 and len(keep) > 1:
@@ -120,7 +124,7 @@ def _intersect(p, u, q, v):
     s = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / den
     return (p[0] + u[0] * s, p[1] + u[1] * s)
 
-def offset_side(segs, closed, dist, side, join="round"):
+def offset_side(segs, closed, dist, side, join="round", like=None):
     """One side of a stroke: the centre-line moved `dist(si)` units to the
     given side ('left' or 'right'), segment by segment.
 
@@ -129,13 +133,24 @@ def offset_side(segs, closed, dist, side, join="round"):
     a round join (or for a miter, the same number sitting on the miter point),
     and the inner side meets at the two offset lines' intersection. Which side
     is outer depends only on the centre-line's turn direction.
+    `like`: the source segments these are pieces of (same count). Step
+    counts and which joints are corners then come from them, so a piece that
+    shrinks to nothing at one master keeps its structure.
     Returns a list of points."""
     sgn = 1.0 if side == "left" else -1.0
+    ref = like or segs
     pieces = []
+    def flat(s): return max(abs(q[k] - s[0][k]) for q in s for k in (0, 1)) < 1e-6
     for si, s in enumerate(segs):
-        o = sgn * dist(si); n = steps_of(s); pts = []
+        o = sgn * dist(si); n = steps_of(ref[si]); pts = []
+        if like and flat(s):
+            # a piece segment squeezed to nothing at this master: borrow the
+            # direction of its nearest live neighbour so its points sit on the end
+            nb = next((segs[k] for k in range(si - 1, -1, -1) if not flat(segs[k])), None)
+            tg0 = tangent(nb, 1.0) if nb else next((tangent(segs[k], 0.0) for k in range(si + 1, len(segs))
+                                                     if not flat(segs[k])), tangent(ref[si], 0.0))
         for i in range(n + 1):
-            t = i / n; p = bez(s, t); tg = tangent(s, t); nl = left_of(tg)
+            t = i / n; p = bez(s, t); tg = tg0 if like and flat(s) else tangent(s, t); nl = left_of(tg)
             pts.append((p[0] + nl[0] * o, p[1] + nl[1] * o))
         pieces.append(pts)
     joints = list(range(len(segs) - 1)) + ([len(segs) - 1] if closed else [])
@@ -143,7 +158,7 @@ def offset_side(segs, closed, dist, side, join="round"):
     for j in joints:
         a, b = segs[j], segs[(j + 1) % len(segs)]
         t0, t1 = tangent(a, 1.0), tangent(b, 0.0)
-        th = turn(t0, t1)
+        th = turn(tangent(ref[j], 1.0), tangent(ref[(j + 1) % len(segs)], 0.0))
         if abs(th) < math.radians(CORNER_DEG): continue
         # th > 0 turns toward the left: the right side is outer.
         outer = (th < 0) == (side == "left")
@@ -228,9 +243,9 @@ def dot_contour(c, r):
 def solid_contour(segs, dist):
     """A filled contour whose segments each move `dist(si)` units outward."""
     pts = [bez(s, 0) for s in segs]
-    # outward = left when the contour runs counter-clockwise on screen
-    side = "right" if signed_area(pts) > 0 else "left"
-    if abs(signed_area(pts)) < 1e-9: side = "left"
+    # y runs down, so a positive signed area runs clockwise on screen, and
+    # the outside of a clockwise contour is on its left
+    side = "left" if signed_area(pts) > 0 else "right"
     return offset_side(segs, True, dist, side, "miter")
 
 def path_d(contours, nd=1):

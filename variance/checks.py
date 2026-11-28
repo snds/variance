@@ -28,9 +28,13 @@ def _held_contours(ic):
                 out.add((pid, int(key.split(".")[0])))
     return out
 
+DRIFT_WARN, DRIFT_BLOCK = 400, 4000     # pixels at 480: 1 px² and 10 px² at 24 px
+
 REASONS = {
+    "drift": "Doesn't match the drawing",
     "compat": "Masters don't match",
-    "unsupported": "Cut or knockout not built yet",
+    "unsupported": "Cut can't be built",
+    "unclean": "Knockout doesn't cut cleanly",
     "thin": "Stroke too thin",
     "counter": "Counter closes",
     "gap": "Gap too tight",
@@ -55,12 +59,37 @@ def findings(st, name, ic=None):
         if [len(c) for c, _ in o] != base:
             out.append(_f("block", "compat", f"Point counts differ at wght {k[0]} FILL {k[1]}; the font can't interpolate.", loc={"wght": k[0], "FILL": k[1]}))
             break
-    for p in ic.parts:
-        role = p.get("role") or {}
-        if "cut" in role or role.get("knockout"):
-            what = "cut" if "cut" in role else "knockout"
-            out.append(_f("block", "unsupported", f"`{p['id']}` is a {what}. The fixed-structure build of {what}s "
-                          "(research 02) isn't in the app yet, so this icon can't export.", part=p["id"]))
+    # cuts and knockouts: built with fixed structure (construct.py); block
+    # only what that construction can't do, and check every master draws
+    # what the booleans would
+    plan = ic.plan(style)
+    for cid, sid in plan["solid_hits"]:
+        out.append(_f("block", "unsupported", f"`{cid}` cuts the filled shape `{sid}`. Cuts through filled shapes aren't built yet; "
+                      f"draw `{sid}` as a stroke, or move the cut.", part=cid, other=sid))
+    for kind, tid, cid in plan["issues"]:
+        out.append(_f("block", "unsupported", f"`{tid}` is cut by more than one cutter (`{cid}` and another). Only one cutter per stroke is built yet.",
+                      part=tid, other=cid))
+    for kind, pid, ci, w in sorted(ic.issues):
+        out.append(_f("block", "compat", f"The cut through `{pid}` crosses it a different number of times at wght {w} than at 400, "
+                      "so its pieces can't match. Move the cutter or the stroke so they cross the same way at every weight.",
+                      part=pid, loc={"wght": w, "FILL": 0}, ci=ci))
+        break
+    for l in locs:
+        bad = clean(ic, outs[(l["wght"], l["FILL"])], style, l)
+        if bad is not None:
+            out.append(_f("block", "unclean", f"At wght {l['wght']} FILL {l['FILL']} the font would draw {bad / 400:.1f} px² (at 24 px) differently "
+                          "from the intended shape: ink in a cut's gap, or a knockout over two overlapping parts or past the ink's edge.",
+                          loc=dict(l)))
+            break
+    # the default master must look like the drawing it came from
+    extra, missing, where = drift(ic, outs[(400, 0)], style)
+    worst = max(extra, missing)
+    if worst >= DRIFT_BLOCK or worst >= DRIFT_WARN:
+        what = (f"{extra / 400:.1f} px² of ink the drawing doesn't have (a counter or hole filled in?)" if extra >= missing
+                else f"{missing / 400:.1f} px² of the drawing missing (a thin detail or join lost?)")
+        out.append(_f("block" if worst >= DRIFT_BLOCK else "warn", "drift",
+                      f"At wght 400 FILL 0 the master doesn't match your drawing: {what}, at 24 px.",
+                      loc={"wght": 400, "FILL": 0}, where=where))
 
     # stale: manual settings that point at parts or segments that no longer exist
     for pid, segs in (ic.settings.get("sides") or {}).items():
@@ -124,10 +153,12 @@ def findings(st, name, ic=None):
             for ci, (segs, closed, dot) in enumerate(ic.sk[p["id"]]):
                 pt = segs[0][0] if segs else dot
                 if pt is None: continue
+                if (p["id"], ci) in plan["details"] or (p.get("role") or {}).get("knockout") or p["id"] in plan["cutters"]:
+                    continue                    # the FILL knockout rule turns it white at FILL 1
                 for k, poly in polys.items():
                     if k[0] != p["id"] and _inside(pt, poly):
                         out.append(_f("warn", "fill-detail", f"`{p['id']}` sits inside `{k[0]}`'s counter, so it vanishes at FILL 1. "
-                                      "Mark the counter `open`, or wait for the knockout rule.", part=p["id"], loc={"wght": 400, "FILL": 1},
+                                      "It only partly sits inside, so the FILL knockout rule can't take it. Mark the counter `open`, or move it fully inside or out.", part=p["id"], loc={"wght": 400, "FILL": 1},
                                       where=pt))
                         break
                 else: continue
@@ -170,6 +201,78 @@ def _inside(p, poly):
     from .model import _inside as ins
     return ins(p, poly)
 
+def clean(ic, outline, style, loc=None):
+    """Pixels (at 480) where the font's nonzero fill differs from the true
+    shape: every ink part, minus every knockout (parts and FILL twins).
+    None if they agree. Only icons with knockouts or cuts are checked."""
+    from . import raster as R
+    if not any(i["role"] == "knockout" for _, i in outline) and not ic.plan(style)["cutters"]:
+        return None
+    by = {}
+    kop = {p["id"] for p in ic.parts if (p.get("role") or {}).get("knockout")}   # from the source, not the outline
+    solid = {p["id"] for p in ic.parts if p["kind"] != "stroke"}
+    twin = []
+    for c, i in outline:
+        if i.get("fill_rule"): twin.append(c); continue
+        isko = i["role"] == "knockout" or (i["part"] in kop and i["role"] != "counter")
+        # a filled shape's holes belong with the shape; a stroke's contours stand alone
+        by.setdefault((i["part"], None if i["part"] in solid else i.get("ci"), i.get("piece"), isko), []).append(c)
+    ink = np.zeros((R.RES, R.RES), bool); ko = np.zeros_like(ink)
+    for (pid, ci, pc, isko), cs in by.items():
+        m = R.mask(cs)
+        if isko: ko |= m
+        else: ink |= m
+    # where a FILL twin is open, the FILL rule draws the detail turned over;
+    # that area is the rule's own construction and is left out of the compare
+    tw = R.mask(twin) if twin else np.zeros_like(ink)
+    truth = ink & ~ko
+    P = ic.plan(style); cut_targets = {pid for pid, _ in P["cuts"]}
+    if cut_targets and loc is not None:
+        # a cut's gap must stay clear of the parts it cuts: take the zone out
+        # of those parts' ink (the cutter itself keeps its own ink)
+        from . import construct as K
+        cy, cx = (np.mgrid[0:R.RES, 0:R.RES] + 0.5) * (960.0 / R.RES)
+        grid = np.stack([cx.ravel(), cy.ravel()], 1)
+        tgt = np.zeros_like(ink)
+        for (pid, ci, pc, isko), cs in by.items():
+            if pid in cut_targets and not isko: tgt |= R.mask(cs)
+        gap = np.zeros_like(ink)
+        for cid in {c["cutter"] for c in P["cuts"].values()}:
+            cp = next(q for q in ic.parts if q["id"] == cid)
+            gap |= K.zone(ic, cp, loc.get("wght", 400), style).inside(grid).reshape(ink.shape)
+        rest = np.zeros_like(ink)
+        for (pid, ci, pc, isko), cs in by.items():
+            if pid not in cut_targets and not isko: rest |= R.mask(cs)
+        truth = ((tgt & ~gap) | rest) & ~ko
+    font = R.mask([c for c, _ in outline])
+    diff = int(((truth ^ font) & ~tw).sum())
+    return diff if diff > 40 else None
+
+def drift(ic, outline, style):
+    """How far the default master (wght 400, FILL 0) strays from the source
+    as drawn: (extra, missing, where), in pixels at 480 (2 units each).
+    extra = ink the source doesn't have (a counter filled in), missing = ink
+    the master lost. A cut's gap is left out: the source draws no gaps."""
+    from . import construct as K
+    src = R.mask(R.parts_polys(ic.parts, skip_hidden=True))
+    font = R.mask([c for c, _ in outline])
+    P = ic.plan(style); skip = np.zeros_like(src)
+    if P["cutters"]:
+        cy, cx = (np.mgrid[0:R.RES, 0:R.RES] + 0.5) * (960.0 / R.RES)
+        grid = np.stack([cx.ravel(), cy.ravel()], 1)
+        for cid in P["cutters"]:
+            cp = next(q for q in ic.parts if q["id"] == cid)
+            skip |= K.zone(ic, cp, 400, style).inside(grid).reshape(src.shape)
+    # edges differ by a pixel or two between any two rasterisers: ignore a
+    # 2-pixel band (4 units) along the source's edge
+    from scipy import ndimage as ndi
+    band = ndi.binary_dilation(src, iterations=2) & ~ndi.binary_erosion(src, iterations=2)
+    keep = ~skip & ~band
+    extra = font & ~src & keep; missing = src & ~font & keep
+    ys, xs = np.nonzero(extra | missing)
+    where = (float(xs.mean()) * 2, float(ys.mean()) * 2) if len(xs) else None
+    return int(extra.sum()), int(missing.sum()), where
+
 def status(st, name, fs):
     if any(f["severity"] == "block" for f in fs): return "blocked"
     rv = st.settings(name).get("review") or {}
@@ -180,5 +283,5 @@ def status(st, name, fs):
 
 def risk(fs):
     """Queue order: blocking first, then by how many and how serious the warnings are."""
-    w = {"compat": 100, "unsupported": 90, "stale": 60, "counter": 30, "gap": 25, "thin": 20, "score": 20, "unsure": 15, "fill-detail": 8}
+    w = {"compat": 100, "unsupported": 90, "unclean": 85, "drift": 95, "stale": 60, "counter": 30, "gap": 25, "thin": 20, "score": 20, "unsure": 15, "fill-detail": 8}
     return sum(w.get(f["code"], 5) for f in fs)

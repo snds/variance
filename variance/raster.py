@@ -45,10 +45,16 @@ def drawing_polys(svg_text):
     references. Uses Skia's stroker: references are only scored against,
     never interpolated, so their structure doesn't matter."""
     parts, _ = S.read_svg(svg_text)
+    return parts_polys(parts)
+
+def parts_polys(parts, skip_hidden=False):
+    """Source parts drawn as the designer drew them (Skia), as point contours.
+    skip_hidden leaves out parts marked hidden (a cutter that only removes ink)."""
     ink = pathops.Path()
     CAP = {"butt": pathops.LineCap.BUTT_CAP, "round": pathops.LineCap.ROUND_CAP, "square": pathops.LineCap.SQUARE_CAP}
     JOIN = {"miter": pathops.LineJoin.MITER_JOIN, "round": pathops.LineJoin.ROUND_JOIN, "bevel": pathops.LineJoin.BEVEL_JOIN}
     for p in parts:
+        if skip_hidden and (p.get("role") or {}).get("hidden"): continue
         q = pathops.Path(); parse_path(p["d"], q.getPen())
         if p["kind"] == "stroke":
             q.stroke(p["width"], CAP[p["cap"]], JOIN[p["join"]], 4)
