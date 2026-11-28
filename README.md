@@ -26,7 +26,7 @@ Research phase, with a first working app. See [docs/research](docs/research/) an
 
 ## App
 
-A first working slice: import, checks, review queue, editor with side pins and fit to a drawing, proof and variable-font export. See [app/README.md](app/README.md) to run it.
+The whole flow from the [Figma design](https://www.figma.com/design/gGcCfBSbyppGqrKRHfljz5), built on Unicron: set up, import, library, review queue, editor with side pins and fit to a drawing, style, proof and variable-font export. See [app/README.md](app/README.md) to run it.
 
 ## Design
 

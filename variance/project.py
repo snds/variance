@@ -117,6 +117,38 @@ class Set:
         return {"name": name, "file": filename, "result": "merged" if existed else kind, "notes": notes,
                 "parts": len(parts)}
 
+    def preview_import(self, filename, text):
+        """What re-importing `filename` would do, before anything is written:
+        per part, whether its settings are kept, kept on a moved shape, or go stale."""
+        name = slug(filename)
+        try:
+            parts, notes = S.read_svg(text)
+        except S.ImportError_ as e:
+            return {"name": name, "file": filename, "result": "failed", "notes": [{"kind": "error", "text": str(e)}], "parts": []}
+        if not os.path.exists(self._p("icons", name, "source.svg")):
+            return {"name": name, "file": filename, "result": "new", "notes": notes, "parts": []}
+        old = self.icon(name); new = M.Icon(name, parts, {})
+        st = self.settings(name); rows = []
+        def n_settings(pid):
+            return sum(len((st.get(k) or {}).get(pid, {})) for k in ("sides", "ends"))
+        def shape(ic, pid): return json.dumps(ic.sk[pid], default=str)
+        for pid in sorted(set(old.sk) | set(new.sk)):
+            k = n_settings(pid)
+            if pid not in new.sk: rows.append({"part": pid, "outcome": "stale" if k else "removed", "settings": k})
+            elif pid not in old.sk: rows.append({"part": pid, "outcome": "added", "settings": 0})
+            elif shape(old, pid) == shape(new, pid):
+                po = next(p for p in old.parts if p["id"] == pid); pn = next(p for p in new.parts if p["id"] == pid)
+                same_look = all(po.get(a) == pn.get(a) for a in ("kind", "width", "cap", "join"))
+                rows.append({"part": pid, "outcome": "same" if same_look else "restyled", "settings": k})
+            else:
+                # same part, redrawn: a setting survives if its segment still exists
+                lost = 0
+                for key in (st.get("sides") or {}).get(pid, {}):
+                    ci, si = (int(x) for x in key.split("."))
+                    if ci >= len(new.sk[pid]) or si >= len(new.sk[pid][ci][0]): lost += 1
+                rows.append({"part": pid, "outcome": "stale" if lost else "moved", "settings": k, "lost": lost})
+        return {"name": name, "file": filename, "result": "merge", "notes": notes, "parts": rows}
+
     def references(self, name):
         d = self._p("icons", name, "refs"); out = {}
         if os.path.isdir(d):

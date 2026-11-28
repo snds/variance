@@ -4,7 +4,7 @@
   import  <dir> <svg ...>     import SVG files (or folders of them)
   check   <dir>               findings per icon
   build   <dir>               export the variable font
-  serve   <dir> [port]        open the app in the browser
+  serve   [dir] [port]        open the app; dir is a set, or a folder of sets (default ~/Variance)
 """
 import sys, os, json
 from . import project as P, checks as C, fontbuild as F
@@ -17,6 +17,15 @@ def _svgs(paths):
         else: yield p
 
 def main(argv):
+    if argv[:1] == ["serve"]:
+        from . import server
+        root = os.path.abspath(os.path.expanduser(argv[1] if len(argv) > 1 else "~/Variance"))
+        port = int(argv[2]) if len(argv) > 2 else 8960
+        st = P.Set(root)
+        if st.meta is None:
+            os.makedirs(root, exist_ok=True); server.serve(None, port, home=root)
+        else: server.serve(st, port)
+        return 0
     if len(argv) < 2: print(__doc__); return 1
     cmd, root = argv[0], argv[1]
     if cmd == "new":
@@ -34,9 +43,6 @@ def main(argv):
         return 0
     if cmd == "build":
         s = F.build(st); s.pop("glyphs", None); s.pop("codepoints", None); print(json.dumps(s, indent=1)); return 0 if s.get("ok") else 1
-    if cmd == "serve":
-        from . import server
-        server.serve(st, int(argv[2]) if len(argv) > 2 else 8960); return 0
     print(__doc__); return 1
 
 if __name__ == "__main__":

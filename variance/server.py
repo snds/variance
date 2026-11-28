@@ -9,6 +9,10 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from . import geom, model as M, checks as C, fontbuild as F, fit as FT, raster as R, project as P
 
 APP_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app")
+DIST_DIR = os.path.join(APP_DIR, "dist")
+NO_BUILD = (f"<!doctype html><meta charset=utf-8><title>Variance</title><body style='font:16px system-ui;padding:48px;max-width:640px'>"
+            f"<h1>The app isn't built yet</h1><p>Build it once, then reload this page:</p>"
+            f"<pre>cd {APP_DIR} &amp;&amp; pnpm install &amp;&amp; pnpm build</pre></body>")
 LOCK = threading.Lock()
 
 def _loc(q):
@@ -16,12 +20,27 @@ def _loc(q):
     return {"wght": max(100, min(700, w)), "FILL": max(0, min(1, f))}
 
 def _summary(st, n):
-    fs = C.findings(st, n)
+    fs = C.findings(st, n); rv = st.settings(n)
     return {"name": n, "status": C.status(st, n, fs), "risk": C.risk(fs),
+            "deferred": bool((rv.get("review") or {}).get("deferred")), "excluded": bool(rv.get("exclude")),
             "reasons": sorted({f["code"] for f in fs}), "findings": fs,
             "cp": f"U+{st.meta['codepoints'].get(n, 0):04X}"}
 
-def state(st):
+def sets_in(home):
+    """Sets directly inside the home folder, for the set picker."""
+    out = []
+    if os.path.isdir(home):
+        for d in sorted(os.listdir(home)):
+            p = os.path.join(home, d, "set.json")
+            if os.path.exists(p):
+                try: out.append({"root": os.path.join(home, d), "name": json.load(open(p)).get("name", d), "icons": len(P.Set(os.path.join(home, d)).names())})
+                except Exception: pass
+    return out
+
+def state(st, home=None):
+    base = {"home": home, "sets": sets_in(home) if home else []}
+    if st is None: return dict(base, set=None)
+    if not os.path.isdir(st.root): return dict(base, set=None, missing=st.root)
     icons = [_summary(st, n) for n in st.names()]
     counts = {}
     for i in icons: counts[i["status"]] = counts.get(i["status"], 0) + 1
@@ -30,7 +49,7 @@ def state(st):
     return {"set": {"name": st.meta.get("name"), "style": st.style, "styles": M.STYLES, "axes": st.meta["axes"],
                     "next_axes": st.meta.get("next_axes", []), "root": st.root, "reasons": C.REASONS,
                     "thresholds": st.meta.get("thresholds", {})},
-            "counts": counts, "icons": icons, "last_build": lb}
+            "counts": counts, "icons": icons, "last_build": lb, **base}
 
 def glyphs(st, loc):
     out = {}
@@ -137,6 +156,14 @@ def edit(st, n, body):
             s.pop("review", None); st.save_settings(n, _prune(s))
             s = st.settings(n); s["review"] = {"accepted": st.fingerprint(n)}
         else: s.pop("review", None)
+    elif act == "defer":
+        rv = s.setdefault("review", {})
+        if body.get("on", True): rv["deferred"] = True
+        else: rv.pop("deferred", None)
+        if not rv: s.pop("review")
+    elif act == "exclude":
+        if body.get("on", True): s["exclude"] = True
+        else: s.pop("exclude", None)
     elif act == "match":   # copy settings from a sibling onto parts that match by name
         src = st.settings(body["from"]); ic = st.icon(n); copied = 0
         for key in ("sides", "ends"):
@@ -170,6 +197,7 @@ def edit(st, n, body):
 
 class Handler(BaseHTTPRequestHandler):
     st = None
+    home = None
     def log_message(self, *a): pass
 
     def _send(self, code, body, ctype="application/json"):
@@ -186,12 +214,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query); p = u.path
         try:
-            if p in ("/", "/index.html"): return self._file(os.path.join(APP_DIR, "index.html"))
-            if p.startswith("/app/"):
-                f = os.path.normpath(os.path.join(APP_DIR, p[5:]))
-                if not f.startswith(APP_DIR): return self._send(403, {"error": "no"})
-                return self._file(f)
-            if p == "/api/state": return self._send(200, state(self.st))
+            if p == "/api/state": return self._send(200, state(self.st, self.home))
+            if not p.startswith(("/api/", "/builds/")):
+                if not os.path.isdir(DIST_DIR):
+                    return self._send(200, NO_BUILD, "text/html; charset=utf-8")
+                f = os.path.normpath(os.path.join(DIST_DIR, p.lstrip("/") or "index.html"))
+                if not f.startswith(DIST_DIR): return self._send(403, {"error": "no"})
+                return self._file(f if os.path.isfile(f) else os.path.join(DIST_DIR, "index.html"))
+            if self.st is None: return self._send(409, {"error": "No set is open."})
             if p == "/api/glyphs": return self._send(200, glyphs(self.st, _loc(q)))
             m = re.match(r"^/api/icon/([a-z0-9_]+)$", p)
             if m: return self._send(200, icon_detail(self.st, m.group(1), _loc(q)))
@@ -210,6 +240,21 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0)); body = json.loads(self.rfile.read(n) or b"{}")
         try:
             with LOCK:
+                if p == "/api/sets/new":
+                    name = (body.get("name") or "").strip()
+                    if not name: return self._send(400, {"error": "Give the set a name.", "field": "name"})
+                    root = os.path.join(self.home, P.slug(name).replace("_", "-"))
+                    if os.path.exists(os.path.join(root, "set.json")):
+                        return self._send(409, {"error": f"A set named “{name}” is already in this folder.", "field": "name", "root": root})
+                    Handler.st = P.Set.create(root, name, body.get("style", "anchored"))
+                    return self._send(200, {"ok": True, "root": root})
+                if p == "/api/sets/open":
+                    st = P.Set(body["root"])
+                    if st.meta is None: return self._send(404, {"error": "That folder doesn't hold a set."})
+                    Handler.st = st; return self._send(200, {"ok": True})
+                if self.st is None: return self._send(409, {"error": "No set is open."})
+                if p == "/api/import/preview":
+                    return self._send(200, {"rows": [self.st.preview_import(f["name"], f["text"]) for f in body.get("files", [])]})
                 if p == "/api/import":
                     rows = [self.st.add_icon(f["name"], f["text"]) for f in body.get("files", [])]
                     return self._send(200, {"rows": rows})
@@ -218,7 +263,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.st.meta["style"] = body["style"]; self.st.save_meta(); self.st._icons.clear()
                     return self._send(200, {"ok": True})
                 if p == "/api/build":
-                    s = F.build(self.st); s.pop("glyphs", None); return self._send(200, s)
+                    s = F.build(self.st, include_review=body.get("include_review", True)); s.pop("glyphs", None); return self._send(200, s)
                 m = re.match(r"^/api/icon/([a-z0-9_]+)/edit$", p)
                 if m: return self._send(200, edit(self.st, m.group(1), body))
             return self._send(404, {"error": "not found"})
@@ -226,11 +271,11 @@ class Handler(BaseHTTPRequestHandler):
             import traceback; traceback.print_exc()
             return self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
-def serve(st, port=8960, open_browser=True):
-    Handler.st = st
+def serve(st, port=8960, open_browser=True, home=None):
+    Handler.st = st; Handler.home = home or (os.path.dirname(st.root) if st else None)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Variance is running at {url}  (set: {st.root})\nPress Ctrl+C to stop.")
+    print(f"Variance is running at {url}  ({'set: ' + st.root if st else 'sets in: ' + Handler.home})\nPress Ctrl+C to stop.")
     if open_browser and not os.environ.get("VARIANCE_NO_BROWSER"):
         try: webbrowser.open(url)
         except Exception: pass

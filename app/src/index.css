@@ -1,0 +1,45 @@
+@import "@unicron/ui/styles";
+
+/*
+ * Variance's own layer. Variance has no theme of its own yet, so it shows Unicron's default
+ * (no data-theme). Only app-only parts live here: the glyph stage and the axis slider.
+ */
+:root, .light, .dark, [data-theme] {
+  --c-glyph-ink: var(--text-body);
+  --c-glyph-skeleton: var(--primary-text);
+  --c-glyph-side: var(--text-label);
+  --c-glyph-held: var(--primary-fill);
+  --c-glyph-ref: var(--info);
+  --c-glyph-fit: var(--success);
+  --c-glyph-miss: var(--critical-text);
+  --c-glyph-grid: var(--line-rule);
+}
+
+/* Axis slider: Unicron has no slider yet (03-components: "not yet present"). A native range,
+   drawn on the system's roles: square thumb, hairline track, 2px corner. */
+.axis-range { appearance: none; background: transparent; height: 24px; width: 100%; cursor: pointer; }
+.axis-range:focus-visible { outline: 2px solid var(--text-body); outline-offset: 2px; }
+.axis-range::-webkit-slider-runnable-track { height: 2px; background: var(--line-rule); }
+.axis-range::-moz-range-track { height: 2px; background: var(--line-rule); }
+.axis-range::-webkit-slider-thumb { appearance: none; width: 12px; height: 20px; margin-top: -9px; background: var(--text-body); border-radius: var(--radius); }
+.axis-range::-moz-range-thumb { width: 12px; height: 20px; border: 0; background: var(--text-body); border-radius: var(--radius); }
+
+.glyph-stage svg { display: block; width: 100%; height: 100%; }
+.glyph-stage .c-grid line { stroke: var(--c-glyph-grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.glyph-stage .c-grid line.key { stroke: var(--text-faint); }
+.glyph-stage .c-ink { fill: var(--c-glyph-ink); }
+.glyph-stage .c-ink.dim { opacity: 0.35; }
+.glyph-stage .c-ref { fill: var(--c-glyph-ref); opacity: 0.18; }
+.glyph-stage .c-ref-line { fill: none; stroke: var(--c-glyph-ref); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.glyph-stage .c-fit { fill: none; stroke: var(--c-glyph-fit); stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.glyph-stage .c-skel { fill: none; stroke: var(--c-glyph-skeleton); stroke-width: 1.5; opacity: 0.55; vector-effect: non-scaling-stroke; cursor: pointer; }
+.glyph-stage .c-skel.sel { opacity: 1; stroke-width: 2.5; }
+.glyph-stage .c-side { fill: none; stroke: var(--c-glyph-side); stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.glyph-stage .c-side.held { stroke: var(--c-glyph-held); stroke-dasharray: none; stroke-width: 3; }
+.glyph-stage .c-side.sel { stroke: var(--text-body); stroke-width: 3; }
+.glyph-stage .c-hit { fill: none; stroke: transparent; stroke-width: 16; vector-effect: non-scaling-stroke; cursor: pointer; }
+.glyph-stage .c-hit:hover + .c-hover, .glyph-stage .c-hit:focus-visible { stroke: var(--state-hover); }
+.glyph-stage .c-pin { fill: var(--c-glyph-held); }
+.glyph-stage .c-only-yours { fill: var(--c-glyph-ref); }
+.glyph-stage .c-only-ours { fill: var(--c-glyph-miss); }
+@media (prefers-reduced-motion: no-preference) { .glyph-stage path { transition: d var(--motion-fast) var(--motion-ease); } }

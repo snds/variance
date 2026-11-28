@@ -59,8 +59,9 @@ def _master(family, names, cps, glyphs):
     fb.font["head"].created = fb.font["head"].modified = BUILD_TIME
     return fb.font
 
-def build(st, exclude_blocked=True):
-    """Build the set's variable font. Returns a summary dict."""
+def build(st, exclude_blocked=True, include_review=True):
+    """Build the set's variable font. Returns a summary dict.
+    include_review=False leaves out icons nobody has accepted yet."""
     names, excluded, glyph_hash = [], [], {}
     locs = M.masters()
     per = {}
@@ -68,6 +69,10 @@ def build(st, exclude_blocked=True):
         fs = C.findings(st, n)
         if exclude_blocked and C.status(st, n, fs) == "blocked":
             excluded.append({"name": n, "why": [f["text"] for f in fs if f["severity"] == "block"]}); continue
+        if st.settings(n).get("exclude"):
+            excluded.append({"name": n, "why": ["Left out of builds by you, in the editor."]}); continue
+        if not include_review and C.status(st, n, fs) in ("review", "stale"):
+            excluded.append({"name": n, "why": ["Not reviewed yet; left out by choice on Export."]}); continue
         ic = st.icon(n)
         outs = [[c for c, _ in ic.outline(l, st.style)] for l in locs]
         if not outs[0]: excluded.append({"name": n, "why": ["Nothing to draw."]}); continue

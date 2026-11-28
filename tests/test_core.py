@@ -78,3 +78,23 @@ class Core(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_reimport_preview_and_exclude(tmp_path):
+    """Re-import preview names what happens to each part; excluded and unreviewed icons can stay out of a build."""
+    import os
+    from variance import project as P, fontbuild as F
+    ex = os.path.join(os.path.dirname(__file__), "..", "examples", "lucide")
+    st = P.Set.create(str(tmp_path / "s"), "T")
+    for n in ("house.svg", "lock.svg"):
+        st.add_icon(n, open(os.path.join(ex, n)).read())
+    s = st.settings("house"); s["sides"] = {"path1": {"0.0": {"hold": {"*": "left"}}}}; st.save_settings("house", s)
+    text = open(os.path.join(ex, "house.svg")).read()
+    rows = {r["part"]: r for r in st.preview_import("house.svg", text)["parts"]}
+    assert rows["path1"]["outcome"] == "same" and rows["path1"]["settings"] == 1
+    rows = {r["part"]: r for r in st.preview_import("house.svg", text.replace('stroke-width="2"', 'stroke-width="2.5"'))["parts"]}
+    assert rows["path1"]["outcome"] == "restyled"
+    assert st.preview_import("new_one.svg", text)["result"] == "new"
+    s = st.settings("lock"); s["exclude"] = True; st.save_settings("lock", s)
+    b = F.build(st)
+    assert b["ok"] and b["icons"] == 1 and b["excluded"][0]["name"] == "lock"
