@@ -21,7 +21,7 @@ export function numberIssues(opened: Finding[], now: Finding[]): Issue[] {
 }
 
 const TITLE: Record<string, string> = {
-  compat: "Masters don't match", unsupported: "Cut or knockout not built", thin: "Stroke too thin", counter: "Counter closes",
+  compat: "Masters don't match", unsupported: "Cut can't be built", unclean: "Knockout doesn't cut cleanly", drift: "Doesn't match the drawing", thin: "Stroke too thin", counter: "Counter closes",
   gap: "Gap too tight", unsure: "Rule unsure", score: "Off from your drawing", "fill-detail": "Detail lost at FILL 1", stale: "Fix lost its part",
 }
 export const issueTitle = (f: Finding) => TITLE[f.code] ?? f.code
