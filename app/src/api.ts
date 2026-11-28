@@ -7,7 +7,18 @@ export interface Loc { wght: number; FILL: number }
 export interface Finding {
   severity: Severity; code: string; text: string
   part?: string | null; loc?: Loc | null; ci?: number | null; si?: number | null; control?: string | null
+  /** The spot on the glyph, in em units (960 box, y down). */
+  where?: [number, number] | null
+  /** The measured number (px, or a ratio for counter and score) and the limit it fails. */
+  value?: number; limit?: number; other?: string
 }
+/** One fix Variance tried for a finding, and what it did. Nothing is saved until it's applied. */
+export interface Suggestion {
+  label: string; edits: Record<string, unknown>[]; clears: boolean; new: string[]; also_fixes: number
+  before: number | null; after: number | null; issues_after: number
+}
+export interface Suggestions { fixes: Suggestion[]; none: string | null; issues_before?: number }
+export interface Preview { all_d: string; findings: Finding[]; before: number; after: number }
 export interface IconSummary {
   name: string; status: Status; risk: number; reasons: string[]; findings: Finding[]; cp: string
   deferred: boolean; excluded: boolean
@@ -77,3 +88,10 @@ export async function readSvgFiles(files: File[]) {
   const svgs = files.filter((f) => /\.svg$/i.test(f.name))
   return Promise.all(svgs.map(async (f) => ({ name: f.name, text: await f.text() })))
 }
+
+export const suggest = (name: string, finding: Finding) => api<Suggestions>(`/api/icon/${name}/suggest`, { finding })
+export const preview = (name: string, edits: Record<string, unknown>[], loc: Loc) =>
+  api<Preview>(`/api/icon/${name}/preview`, { edits, ...loc })
+
+/** Identity of a finding across reloads: same kind, same place. Mirrors variance/suggest.py `key`. */
+export const findingKey = (f: Finding) => [f.code, f.part ?? "", f.other ?? "", f.ci ?? "", f.code === "thin" ? f.si ?? "" : ""].join("|")

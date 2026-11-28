@@ -9,8 +9,24 @@ import numpy as np
 from scipy.spatial import cKDTree
 from . import geom, model as M, raster as R
 
-def _f(sev, code, text, part=None, loc=None, ci=None, si=None, control=None):
-    return {"severity": sev, "code": code, "text": text, "part": part, "loc": loc, "ci": ci, "si": si, "control": control}
+def _f(sev, code, text, part=None, loc=None, ci=None, si=None, control=None, where=None, **extra):
+    """`where` is the spot on the glyph, in em units (960 box, y down), so the
+    app can number it on the canvas. `value` (px) is what a fix should move."""
+    w = [round(float(where[0]), 1), round(float(where[1]), 1)] if where is not None else None
+    return dict({"severity": sev, "code": code, "text": text, "part": part, "loc": loc, "ci": ci, "si": si,
+                 "control": control, "where": w}, **extra)
+
+def _mid(pts):
+    pts = np.asarray(pts); return pts.mean(axis=0)
+
+def _held_contours(ic):
+    """(part, ci) pairs where the designer has pinned or set a side by hand."""
+    out = set()
+    for pid, segs in (ic.settings.get("sides") or {}).items():
+        for key, e in segs.items():
+            if e.get("hold") or e.get("amount"):
+                out.add((pid, int(key.split(".")[0])))
+    return out
 
 REASONS = {
     "compat": "Masters don't match",
@@ -24,9 +40,10 @@ REASONS = {
     "stale": "Fix lost its part",
 }
 
-def findings(st, name):
-    """All findings for an icon in a set `st` (project.Set)."""
-    ic = st.icon(name); style = st.style; out = []
+def findings(st, name, ic=None):
+    """All findings for an icon in a set `st` (project.Set). Pass `ic` to check
+    trial settings without saving them (the app's live preview)."""
+    ic = ic or st.icon(name); style = st.style; out = []
     th = st.meta.get("thresholds", {})
     min_w = th.get("min_width_px", 0.5) * 40; min_gap = th.get("min_gap_px", 0.5) * 40
     locs = M.masters()
@@ -62,7 +79,8 @@ def findings(st, name):
                 l, r, why = ic.sides(p, ci, si, 100, style)
                 if l + r < min_w:
                     out.append(_f("warn", "thin", f"`{p['id']}` is {(l + r) / 40:.2f} px wide at wght 100 (minimum {min_w / 40:g} px).",
-                                  part=p["id"], loc={"wght": 100, "FILL": 0}, ci=ci, si=si, control="sides"))
+                                  part=p["id"], loc={"wght": 100, "FILL": 0}, ci=ci, si=si, control="sides",
+                                  where=geom.bez(segs[si], 0.5), value=round((l + r) / 40, 2), limit=min_w / 40))
                     break
 
     # counters: area of each counter at wght 700 against the default
@@ -75,7 +93,8 @@ def findings(st, name):
     for k, a in a7.items():
         if a0.get(k, 0) > 0 and a < 0.25 * a0[k]:
             out.append(_f("warn", "counter", f"The counter inside `{k[0]}` shrinks to {max(a, 0) / a0[k]:.0%} of its size at wght 700.",
-                          part=k[0], loc={"wght": 700, "FILL": 0}, ci=k[1], control="sides"))
+                          part=k[0], loc={"wght": 700, "FILL": 0}, ci=k[1], control="sides",
+                          where=_mid(o0c[k]), value=round(max(a, 0) / a0[k], 2), limit=0.25))
 
     # gaps between parts that are apart at the default
     def pts_by_part(o):
@@ -89,10 +108,12 @@ def findings(st, name):
         for b in ids[i + 1:]:
             d0 = cKDTree(P0[a]).query(P0[b])[0].min()
             if d0 < 30: continue     # touching or merged at the default: a merge, not a gap
-            d7 = cKDTree(P7[a]).query(P7[b])[0].min()
+            dd, ii = cKDTree(P7[a]).query(P7[b]); k = int(np.argmin(dd)); d7 = float(dd[k])
             if d7 < min_gap:
+                spot = (P7[b][k] + P7[a][ii[k]]) / 2
                 out.append(_f("warn", "gap", f"`{a}` and `{b}` come within {d7 / 40:.2f} px at wght 700 (minimum {min_gap / 40:g} px).",
-                              part=b, loc={"wght": 700, "FILL": 0}, control="sides"))
+                              part=b, other=a, loc={"wght": 700, "FILL": 0}, control="sides",
+                              where=spot, value=round(d7 / 40, 2), limit=min_gap / 40))
 
     # FILL: details inside a flooded counter disappear (knockout rule not built yet)
     closed_parts = [(p["id"], ci) for p in ic.parts if p["kind"] == "stroke"
@@ -106,26 +127,31 @@ def findings(st, name):
                 for k, poly in polys.items():
                     if k[0] != p["id"] and _inside(pt, poly):
                         out.append(_f("warn", "fill-detail", f"`{p['id']}` sits inside `{k[0]}`'s counter, so it vanishes at FILL 1. "
-                                      "Mark the counter `open`, or wait for the knockout rule.", part=p["id"], loc={"wght": 400, "FILL": 1}))
+                                      "Mark the counter `open`, or wait for the knockout rule.", part=p["id"], loc={"wght": 400, "FILL": 1},
+                                      where=pt))
                         break
                 else: continue
                 break
 
     # rule confidence (anchored only): an open stroke that meets a closed one
     if style == "anchored":
-        closed_pts = [geom.bez(s, k / 6) for p in ic.parts if p["kind"] == "stroke"
-                      for segs, closed, _ in ic.sk[p["id"]] if closed for s in segs for k in range(6)]
+        owners = [(p["id"], geom.bez(s, k / 6)) for p in ic.parts if p["kind"] == "stroke"
+                  for segs, closed, _ in ic.sk[p["id"]] if closed for s in segs for k in range(6)]
+        closed_pts = [q for _, q in owners]
         if closed_pts:
-            tree = cKDTree(np.asarray(closed_pts))
+            tree = cKDTree(np.asarray(closed_pts)); held = _held_contours(ic)
             for p in ic.parts:
                 if p["kind"] != "stroke": continue
                 for ci, (segs, closed, dot) in enumerate(ic.sk[p["id"]]):
                     if closed or not segs: continue
-                    ends = [segs[0][0], segs[-1][3]]
-                    if min(tree.query(ends)[0]) < p["width"] * 1.2:
+                    if (p["id"], ci) in held: continue      # the designer decided: no longer a guess
+                    ends = [segs[0][0], segs[-1][3]]; dd, ii = tree.query(ends)
+                    if min(dd) < p["width"] * 1.2:
+                        j = 0 if dd[0] <= dd[1] else 1; si = 0 if j == 0 else len(segs) - 1
+                        other, meet = owners[int(ii[j])]
                         out.append(_f("warn", "unsure", f"`{p['id']}` meets a closed shape. The rule keeps it centred, "
                                       "but which side should hold here is a guess.", part=p["id"], loc={"wght": 700, "FILL": 0},
-                                      ci=ci, si=0, control="sides"))
+                                      ci=ci, si=si, control="sides", where=ends[j], other=other, toward=[round(meet[0], 1), round(meet[1], 1)]))
                         break
 
     # reference scores
@@ -137,7 +163,7 @@ def findings(st, name):
             out.append(_f("warn", "score", f"Reference at wght {w} couldn't be read ({e}).", loc={"wght": w, "FILL": 0})); continue
         if sc is not None and sc < st.meta.get("thresholds", {}).get("ref_score", 0.95):
             out.append(_f("warn", "score", f"{sc:.0%} of the reference's edges are within 0.25 px at wght {w}.",
-                          loc={"wght": w, "FILL": 0}, control="fit"))
+                          loc={"wght": w, "FILL": 0}, control="fit", value=round(sc, 3)))
     return out
 
 def _inside(p, poly):

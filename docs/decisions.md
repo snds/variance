@@ -4,6 +4,7 @@ Decisions Sean has made, newest first. Each links to the research that framed it
 
 | Date | Decision | Detail | From |
 |---|---|---|---|
+| 2026-11-28 | **Issues are tied to the glyph, and fixes are tried before they are offered** | Sean couldn't tell what an icon's issues were or whether the controls did anything. Every finding now carries a spot on the glyph and the number it is about. The editor numbers issues on the canvas, offers fixes that Variance has already tried (with the result: clears it, by how much, anything new), and previews any change live against the icon as it opened. Deciding a side by hand settles "rule unsure". Designed in Figma first (Screens → "6 · Fix v2"). | [Figma](https://www.figma.com/design/gGcCfBSbyppGqrKRHfljz5) |
 | 2026-11-28 | **Shared parts ship right after v1** | Part matching across icons needs research first. | [App flows](design/app-flows.md#open-decisions-for-sean) |
 | 2026-11-28 | **Fix scope: intent carries, amounts stay** | A pin (which side holds) carries along wght and to GRAD; exact amounts stay at their master; opsz stays separate. | [App flows](design/app-flows.md#scope-one-master-or-along-an-axis) |
 | 2026-11-28 | **Rule confidence: three levels with reasons** | No percentages. | [App flows](design/app-flows.md#open-decisions-for-sean) |
