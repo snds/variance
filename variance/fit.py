@@ -76,3 +76,34 @@ def apply(settings, sides, ends, wght, by="fit"):
 def score(icon, style, wght, ref_polys, fill=0):
     ours = R.mask([c for c, _ in icon.outline({"wght": wght, "FILL": fill}, style)])
     return R.edge_score(ours, R.mask(ref_polys))
+
+
+def line_weight(mask):
+    """A drawing's typical line weight in units: twice the median distance
+    from its ridges to its edge."""
+    from scipy import ndimage as ndi
+    d = ndi.distance_transform_edt(mask)
+    ridge = (d == ndi.maximum_filter(d, size=5)) & (d >= 2)
+    return 2 * float(np.median(d[ridge])) * (960.0 / R.RES) if ridge.sum() >= 10 else None
+
+def fit_weight_curve(st, names=None):
+    """Fit the set's weight curve from its own references: at each weight
+    that has references, the median ratio of a reference's line weight to
+    its source's. Stored in the set's meta as weight_curve. Returns the
+    curve, or None when no icon has references."""
+    ratios = {}
+    for n in names or st.names():
+        refs = st.references(n)
+        if not refs: continue
+        ic = st.icon(n)
+        w0 = line_weight(R.source_mask(ic.parts, skip_hidden=True))
+        if not w0: continue
+        for w, path in refs.items():
+            wr = line_weight(R.mask(R.drawing_polys(open(path).read())))
+            if wr: ratios.setdefault(int(w), []).append(wr / w0)
+    if not ratios: return None
+    curve = dict(M.WIDTH_FACTOR); curve[400] = 1.0
+    for w, v in ratios.items(): curve[w] = round(float(np.median(v)), 3)
+    out = sorted(curve.items())
+    st.meta["weight_curve"] = [list(x) for x in out]; st.save_meta()
+    return out
