@@ -57,12 +57,15 @@ class Icon:
                 poly = [geom.bez(s, k / 8) for s in segs for k in range(8)]
                 inward = "left" if geom.signed_area(poly) < 0 else "right"   # y down: area < 0 runs anticlockwise on screen
                 votes = 0
-                for s0 in segs[:4]:
+                # every edge votes by its length: a short edge's probe can land
+                # in a neighbouring shape (Phosphor's steering wheel)
+                for s0 in segs:
                     m = geom.bez(s0, 0.5); nl = geom.left_of(geom.tangent(s0, 0.5))
                     sg = 1 if inward == "left" else -1
                     probe = (m[0] + nl[0] * 2 * sg, m[1] + nl[1] * 2 * sg)
                     if not _inside(probe, poly): sg = -sg; probe = (m[0] + nl[0] * 2 * sg, m[1] + nl[1] * 2 * sg)
-                    votes += 1 if K.winding([probe], polys)[0] == 0 else -1
+                    L = geom._seg_len(s0)
+                    votes += L if K.winding([probe], polys)[0] == 0 else -L
                 if votes > 0: holes.add(ci)
             self._counter[key] = holes
         return self._counter[key]
@@ -269,7 +272,75 @@ class Icon:
             for i, (c, info) in enumerate(base):     # a FILL twin runs against its detail, whatever its own shape
                 if "twin_of" in info: self._flip[i] = self._flip[info["twin_of"]]
         raw = self._raw(loc, style)
-        return [((c[::-1] if f else c), info) for (c, info), f in zip(raw, self._flip)]
+        out = [((c[::-1] if f else c), info) for (c, info), f in zip(raw, self._flip)]
+        return self.placed(out, loc.get("wght", 400))
+
+    def edge_moves(self, pid, ci, w, n):
+        """Extra outward move of each edge of a filled shape's contour at
+        wght w (units, along the contour's own outside; 0 at the default):
+        settings edges["pid.ci.si"][wkey]. Fit writes these from a
+        reference; a designer can drag an edge to set one."""
+        table = self.settings.get("edges") or {}
+        out = [0.0] * n
+        if not table: return out
+        for si in range(n):
+            t = table.get(f"{pid}.{ci}.{si}")
+            if t: out[si] = piecewise(w, sorted([(400, 0.0)] + [(int(k), float(v)) for k, v in t.items()]))
+        return out
+
+    # ---- placement fixes: nudges per part and a frame per glyph, per weight
+    def group_of(self, pid, ci):
+        """The key a nudge is stored under: a filled shape's hole moves with
+        the shape it's cut from; everything else by its own contour."""
+        part = next((p for p in self.parts if p["id"] == pid), None)
+        if part is not None and part["kind"] != "stroke" and ci is not None and ci in self.solid_holes(pid):
+            par = self.hole_parent(pid, ci)
+            if par is not None: ci = par
+        return f"{pid}.{ci}"
+
+    def group_centre(self, g):
+        """Centre of a nudge group's bounding box, read from the source."""
+        key = ("centre", g)
+        if key not in self._counter:
+            pts = [geom.bez(sg, t) for part in self.parts for ci, (segs, closed, dot) in enumerate(self.sk[part["id"]])
+                   if self.group_of(part["id"], ci) == g for sg in segs for t in (0, .5)]
+            if not pts:
+                pts = [dot for part in self.parts for ci, (segs, closed, dot) in enumerate(self.sk[part["id"]])
+                       if self.group_of(part["id"], ci) == g and dot] or [(480.0, 480.0)]
+            xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+            self._counter[key] = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        return self._counter[key]
+
+    def placed(self, contours, w):
+        """Apply the icon's placement settings at wght w, interpolated
+        between the weights they were set at (0 at the default):
+          nudge[group][wkey] = [dx, dy]  moves one part, or
+                     [dx, dy, sx, sy]   resizes it about its own centre
+                                        (from the source) first
+          frame[wkey] = [scale, dx, dy]  resizes the glyph about the em's
+                                         centre, then moves it
+        These are what Fit writes from a reference drawing, and what a
+        designer edits by hand. Moving points never changes structure."""
+        nudge = self.settings.get("nudge") or {}; frame = self.settings.get("frame") or {}
+        if not nudge and not frame: return contours
+        def at_w(table, zero):
+            pts = sorted([(400, zero)] + [(int(k), v) for k, v in table.items()])
+            return [piecewise(w, [(x, v[i]) for x, v in pts]) for i in range(len(zero))]
+        out = []
+        for c, info in contours:
+            g = self.group_of(info["part"], info.get("ci")); t = nudge.get(g)
+            if t:
+                if any(len(v) > 2 for v in t.values()):
+                    t = {k: list(v) + [1.0, 1.0][len(v) - 2:] for k, v in t.items()}
+                    dx, dy, sx, sy = at_w(t, [0.0, 0.0, 1.0, 1.0]); cx, cy = self.group_centre(g)
+                    c = [(cx + (x - cx) * sx + dx, cy + (y - cy) * sy + dy) for x, y in c]
+                else:
+                    dx, dy = at_w(t, [0.0, 0.0]); c = [(x + dx, y + dy) for x, y in c]
+            out.append((c, info))
+        if frame:
+            s, dx, dy = at_w(frame, [1.0, 0.0, 0.0])
+            out = [([(480 + (x - 480) * s + dx, 480 + (y - 480) * s + dy) for x, y in c], info) for c, info in out]
+        return out
 
     def _raw(self, loc, style):
         from . import construct as K
@@ -362,11 +433,13 @@ class Icon:
         if ci in self.solid_holes(part["id"]):
             # a hole in a filled shape: its edge is ink's edge, so it moves into
             # the hole as weight grows, and closes up at FILL 1 like a counter
-            c = geom.solid_contour(segs, lambda si: -g)
+            mv = self.edge_moves(part["id"], ci, w, len(segs))
+            c = geom.solid_contour(segs, lambda si: -g + mv[si])
             if fill and not role.get("open") and not self.keeps_counter(part["id"], self.hole_parent(part["id"], ci), style):
                 c = _collapse(c, fill)
             return [(c, dict(info, role="ink" if ko else "counter"))]
-        return [(geom.solid_contour(segs, lambda si: g), info)]
+        mv = self.edge_moves(part["id"], ci, w, len(segs))
+        return [(geom.solid_contour(segs, lambda si: g + mv[si]), info)]
 
     def _pieces(self, part, ci, segs, closed, cut, z, w, style):
         """A stroke contour split by a cutter: one open piece per run outside

@@ -14,9 +14,9 @@ from fontTools.pens.basePen import BasePen
 
 CURVE_STEPS = 10        # samples per curved segment (lines use 1)
 CORNER_DEG = 10         # turns sharper than this are corners
-ROUND_JOIN_PTS = 5      # points inserted on the outer side of a round corner
-ROUND_CAP_PTS = 9       # points around a round cap
-DOT_PTS = 24            # points around a dot
+ROUND_JOIN_PTS = 11     # points inserted on the outer side of a round corner (every 7.5° on a right angle)
+ROUND_CAP_PTS = 29      # points around a round cap (every 6°: a coarser arc cuts the cap's area enough to show on short dashes)
+DOT_PTS = 60            # points around a dot (every 6°)
 
 # ---- Parsing -----------------------------------------------------------------
 
@@ -54,6 +54,16 @@ def contours_of(d):
     out = []
     for segs, closed in zip(pen.contours, pen.closed):
         keep = [s for s in segs if _seg_len(s) > 1e-6]
+        # a sliver segment (under half a unit, an export's rounding left-over)
+        # has no real direction, so as a corner it pokes out a spike: fold it
+        # into its neighbour
+        while len(keep) > 1 and any(_seg_len(s) < 0.5 for s in keep):
+            i = next(i for i, s in enumerate(keep) if _seg_len(s) < 0.5)
+            t = keep.pop(i)
+            if i < len(keep):
+                n = keep[i]; keep[i] = (t[0], n[1], n[2], n[3])
+            else:
+                n = keep[i - 1]; keep[i - 1] = (n[0], n[1], n[2], t[3])
         if keep and sum(_seg_len(s) for s in keep) < 2.0:
             # a tiny loop drawn to mark a dot (Heroicons' "h.008v.008"): a dot
             xs = [s[0][0] for s in keep]; ys = [s[0][1] for s in keep]
