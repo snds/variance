@@ -39,6 +39,7 @@ class Icon:
         self.sk = {p["id"]: S.skeleton(p) for p in parts}
         self._counter = {}
         self.issues = set()     # structure problems met while drawing (construct.py)
+        self.curve = WIDTH_FACTOR   # the set's weight curve: [(wght, width factor)]
 
     # ---- which contours of a filled shape are holes
     def solid_holes(self, pid):
@@ -182,7 +183,7 @@ class Icon:
         return self._counter[key]
 
     def width(self, part, w):
-        return part["width"] * piecewise(w, WIDTH_FACTOR)
+        return part["width"] * piecewise(w, self.curve)
 
     # ---- resolution -----------------------------------------------------------
     def sides(self, part, ci, si, w, style):
@@ -217,7 +218,7 @@ class Icon:
         """How far a filled shape's edges move at wght w: half the change in
         its own line weight, so outlined art thins and thickens like strokes."""
         T = self.solid_weight()
-        return (T * piecewise(w, WIDTH_FACTOR) - T) / 2
+        return (T * piecewise(w, self.curve) - T) / 2
 
     def solid_weight(self):
         """The line weight a filled (outlined) drawing was drawn at: twice the

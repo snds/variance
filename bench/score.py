@@ -12,10 +12,13 @@ What "match" means (stated in the scoreboard):
             icon's own drawing: IoU >= 0.99 (the share of pixels inked in
             either that are inked in both), with any cut's gap left out.
   refs    : where the set ships the designer's own drawing at another
-            weight (Material at 100 and 700, Phosphor thin and bold), the
-            master at that weight has IoU >= 0.99 with it.
+            weight (Material at 100 and 700, Phosphor thin and bold), 99% of
+            the edge pixels of each lie within 0.25 px (at 24 px) of the
+            other's at that weight. Edges, not IoU: at wght 100 a stroke is
+            under 1 px wide, so IoU 0.99 would ask for edges right to
+            1/300 px, finer than the rasteriser.
   exports : no blocking finding.
-An icon matches when it exports and meets every IoU it has.
+An icon matches when it exports and meets every test it has.
 """
 import json, os, re, sys, time
 from multiprocessing import Pool
@@ -91,7 +94,9 @@ def score_one(args):
             ref = R.mask(R.drawing_polys(open(path).read()))
             m = R.mask([c for c, _ in M.at(ic, {"wght": w, "FILL": 0}, style)])
             row[f"ref{w}_iou"] = iou(ref, m)
-            row[f"ref{w}_edge"] = R.edge_score(m, ref)
+            # both ways: the reference's edges near ours, and ours near the reference's
+            e1, e2 = R.edge_score(m, ref), R.edge_score(ref, m)
+            row[f"ref{w}_edge"] = min(e for e in (e1, e2) if e is not None) if (e1 is not None or e2 is not None) else None
         if fill_ref:
             ref = R.mask(R.drawing_polys(open(fill_ref).read()))
             m = R.mask([c for c, _ in M.at(ic, {"wght": 400, "FILL": 1}, style)])
@@ -102,8 +107,8 @@ def score_one(args):
 
 def matches(r):
     if r["status"] in ("blocked", "error"): return False
-    keys = ["src_iou"] + [k for k in r if re.match(r"ref\d+_iou$", k)]
-    return all(r.get(k, 0) >= MATCH for k in keys)
+    keys = ["src_iou"] + [k for k in r if re.match(r"ref\d+_edge$", k)]
+    return all((r.get(k) or 0) >= MATCH for k in keys)
 
 def run(cache, work, sid, n, jobs):
     root = os.path.join(work, sid)
@@ -118,6 +123,10 @@ def run(cache, work, sid, n, jobs):
         for w, rp in refs.items(): st.add_reference(slug, w, open(rp).read())
         fills[slug] = fill
     names = [nm for nm in st.names() if nm in fills]
+    if any(st.references(nm) for nm in names):
+        # one curve for the whole set, from its own thin and bold drawings
+        from variance import fit as FT
+        print(sid, "weight curve", FT.fit_weight_curve(st, names))
     t = time.time()
     with Pool(jobs) as pool:
         rows = pool.map(score_one, [(root, nm, fills[nm]) for nm in names], chunksize=4)

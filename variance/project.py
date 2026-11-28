@@ -71,12 +71,22 @@ class Set:
         src = self._p("icons", name, "source.svg")
         stamp = (os.path.getmtime(src), os.path.getmtime(self._p("icons", name, "settings.json"))
                  if os.path.exists(self._p("icons", name, "settings.json")) else 0)
+        curve = self.curve()
+        stamp = stamp + (tuple(curve),)
         hit = self._icons.get(name)
         if hit and hit[0] == stamp: return hit[1]
         parts = S.read_source(open(src).read())
         ic = M.Icon(name, parts, self.settings(name))
+        ic.curve = curve
         self._icons[name] = (stamp, ic)
         return ic
+
+    def curve(self):
+        """The set's weight curve, [(wght, width factor)]: fitted from the
+        set's own references when it has some (fit.fit_weight_curve),
+        otherwise the placeholder."""
+        c = (self.meta or {}).get("weight_curve")
+        return [tuple(x) for x in c] if c else list(M.WIDTH_FACTOR)
 
     def settings(self, name):
         p = self._p("icons", name, "settings.json")
@@ -92,7 +102,8 @@ class Set:
     def fingerprint(self, name):
         """What a review accepted: the source and the settings, minus review state."""
         st = dict(self.settings(name)); st.pop("review", None)
-        h = hashlib.sha256(self.source_text(name).encode() + dump(st).encode() + self.style.encode())
+        h = hashlib.sha256(self.source_text(name).encode() + dump(st).encode() + self.style.encode()
+                           + (json.dumps(self.meta["weight_curve"]).encode() if (self.meta or {}).get("weight_curve") else b""))
         return h.hexdigest()[:16]
 
     def add_icon(self, filename, text):
