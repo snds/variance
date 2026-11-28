@@ -248,21 +248,28 @@ def clean(ic, outline, style, loc=None):
     diff = int(((truth ^ font) & ~tw).sum())
     return diff if diff > 40 else None
 
+def cut_gaps(ic, style, w):
+    """Pixels (at 480) inside any cutter's zone at wght w: where a cut
+    removes ink, which the source drawing doesn't show."""
+    from . import construct as K
+    P = ic.plan(style); skip = np.zeros((R.RES, R.RES), bool)
+    if P["cutters"]:
+        cy, cx = (np.mgrid[0:R.RES, 0:R.RES] + 0.5) * (960.0 / R.RES)
+        grid = np.stack([cx.ravel(), cy.ravel()], 1)
+        for cid in P["cutters"]:
+            cp = next(q for q in ic.parts if q["id"] == cid)
+            skip |= K.zone(ic, cp, w, style).inside(grid).reshape(skip.shape)
+    return skip
+
 def drift(ic, outline, style):
     """How far the default master (wght 400, FILL 0) strays from the source
     as drawn: (extra, missing, where), in pixels at 480 (2 units each).
     extra = ink the source doesn't have (a counter filled in), missing = ink
     the master lost. A cut's gap is left out: the source draws no gaps."""
     from . import construct as K
-    src = R.mask(R.parts_polys(ic.parts, skip_hidden=True))
+    src = R.source_mask(ic.parts, skip_hidden=True)
     font = R.mask([c for c, _ in outline])
-    P = ic.plan(style); skip = np.zeros_like(src)
-    if P["cutters"]:
-        cy, cx = (np.mgrid[0:R.RES, 0:R.RES] + 0.5) * (960.0 / R.RES)
-        grid = np.stack([cx.ravel(), cy.ravel()], 1)
-        for cid in P["cutters"]:
-            cp = next(q for q in ic.parts if q["id"] == cid)
-            skip |= K.zone(ic, cp, 400, style).inside(grid).reshape(src.shape)
+    skip = cut_gaps(ic, style, 400)
     # edges differ by a pixel or two between any two rasterisers: ignore a
     # 2-pixel band (4 units) along the source's edge
     from scipy import ndimage as ndi
