@@ -105,6 +105,53 @@ class Icon:
             self._counter[key] = hit
         return self._counter[key]
 
+    def needs_union(self, part, ci):
+        """Draw this round stroke as the union of its segments? Yes when one
+        outline around it would overlap itself: the line runs back within a
+        stroke width of itself, or an offset side overruns the line (a
+        counter smaller than the stroke, a hairpin, a tiny closing segment).
+        Decided once, from the source at its own width."""
+        key = ("u", part["id"], ci)
+        if key not in self._counter:
+            from scipy.spatial import cKDTree
+            segs, closed, _ = self.sk[part["id"]][ci]
+            hw = part["width"] / 2
+            hit = self.self_touching(part["id"], ci, part["width"])
+            if not hit:
+                cpts = []
+                for sg in segs:
+                    n = max(2, int(geom._seg_len(sg) / 2.0)); cpts.extend(geom.bez(sg, k / n) for k in range(n + 1))
+                tree = cKDTree(np.asarray(cpts))
+                for sd in ("left", "right"):
+                    side = geom.offset_side(segs, closed, lambda si: hw, sd, part.get("join", "round"))
+                    d, _ = tree.query(np.asarray(side, float))
+                    if (d < hw * 0.96 - 0.5).any(): hit = True; break
+            self._counter[key] = hit
+        return self._counter[key]
+
+    def self_touching(self, pid, ci, width):
+        """Does this centre-line come back within a stroke width of itself,
+        away from where it simply bends? From the source."""
+        key = ("t", pid, ci)
+        if key not in self._counter:
+            from scipy.spatial import cKDTree
+            segs, closed, _ = self.sk[pid][ci]
+            pts, arc = [], []; acc = 0.0; prev = None
+            for sg in segs:
+                n = max(2, int(geom._seg_len(sg) / 8.0))
+                for k in range(n + 1):
+                    q = geom.bez(sg, k / n)
+                    if prev is not None: acc += math.dist(prev, q)
+                    pts.append(q); arc.append(acc); prev = q
+            arc = np.asarray(arc); hit = False
+            total = acc
+            for i, j in cKDTree(np.asarray(pts)).query_pairs(width * 0.98):
+                da = abs(arc[i] - arc[j])
+                if closed: da = min(da, total - da)          # round the seam
+                if da > width * 2.5: hit = True; break
+            self._counter[key] = hit
+        return self._counter[key]
+
     def inradius(self, pid, ci):
         """The widest a closed centre-line's inside gets: half the width of
         the biggest circle that fits in it, in units, from the source."""
@@ -273,12 +320,41 @@ class Icon:
                     out += [(c, info) for c in geom.stroke_contours(segs[a:b], False, lambda si, a=a: sd[a + si][0],
                                                                     lambda si, a=a: sd[a + si][1], "round", part.get("join", "round"))]
                 return out
+            if closed and part.get("cap") == "round" and part.get("join", "round") == "round" and len(segs) >= 2 \
+                    and self.needs_union(part, ci):
+                # a closed line whose sides come within a stroke width of each
+                # other (a knife blade, a bowl with a rim): its inside offset
+                # overruns the ink. Draw the line as the union of its segments,
+                # and give FILL its own patch, the area inside the line, which
+                # is a point at FILL 0 and the whole inside at FILL 1.
+                out = []
+                for i in range(len(segs)):
+                    out += [(c, info) for c in geom.stroke_contours(
+                        segs[i:i + 1], False, lambda si, i=i: sd[i][0], lambda si, i=i: sd[i][1], "round", "round")]
+                if not role.get("open") and not ko:
+                    patch = [geom.bez(sg, k / geom.steps_of(sg)) for sg in segs for k in range(geom.steps_of(sg))]
+                    if geom.signed_area(patch) < 0: patch = patch[::-1]   # run the way ink runs (a point at the default can't say)
+                    out.append((_collapse(patch, 1 - fill), dict(info, fill_patch=True)))
+                return out
             if closed:
                 side = self.counter_side(part["id"], ci)
                 outer, inner = (cs[0], cs[1]) if side == "right" else (cs[1], cs[0])
                 if fill and not role.get("open") and not self.keeps_counter(part["id"], ci, style):
                     inner = _collapse(inner, fill)
                 return [(outer, info), (inner, dict(info, role="ink" if ko else "counter"))]
+            if part.get("cap") == "round" and part.get("join", "round") == "round" and len(segs) >= 2 \
+                    and self.needs_union(part, ci):
+                # an open line that runs back alongside or across itself (a dome
+                # closed by its own baseline, a hook): one outline around all of it
+                # overlaps itself and cancels or fills under the winding rule.
+                # Round ends and joins make the line the union of its segments,
+                # each drawn alone, which is exactly what the drawing shows.
+                e = self.ends(part, ci, w)[0]; n = len(segs); out = []
+                for i in range(n):
+                    out += [(c, info) for c in geom.stroke_contours(
+                        segs[i:i + 1], False, lambda si, i=i: sd[i][0], lambda si, i=i: sd[i][1], "round", "round",
+                        (e[0] if i == 0 else 0.0, e[1] if i == n - 1 else 0.0))]
+                return out
             return [(cs[0], info)]
         if not segs or self.degenerate(part["id"], ci): return []
         g = self.solid_grow(w)
