@@ -11,7 +11,7 @@ and a rebuild gives a byte-identical font.
 
 ## Status
 
-Research phase. See [docs/research](docs/research/) and the [decision log](docs/decisions.md).
+Research phase, with a first working app. See [docs/research](docs/research/) and the [decision log](docs/decisions.md).
 
 | Doc | What it covers |
 |---|---|
@@ -24,6 +24,16 @@ Research phase. See [docs/research](docs/research/) and the [decision log](docs/
 | [07 · Anchors in the generator](docs/research/07-anchors-in-the-generator.md) | The learned anchor rule built into the generator, scored on the 20 hardest Material icons at wght 100 and 700. [HTML](docs/research/07-anchors-in-the-generator.html). |
 | [08 · Toward 100%](docs/research/08-toward-100.md) | Finer generator controls (per-segment sides, stroke ends, edge moves for solids and patches), two measuring fixes, and editor tooling for what can't be automated. [HTML](docs/research/08-toward-100.html). |
 | [09 · All six masters, and fitting to a drawing](docs/research/09-all-masters-and-fit.md) | The controls at every master, a fit read straight off a drawing, angled ends, and where the learned rule stops. [HTML](docs/research/09-all-masters-and-fit.html). |
+
+## App
+
+The whole flow from the [Figma design](https://www.figma.com/design/gGcCfBSbyppGqrKRHfljz5), built on Unicron: set up, import, library, review queue, editor with side pins and fit to a drawing, style, proof and variable-font export. See [app/README.md](app/README.md) to run it.
+
+## Design
+
+| Doc | What it covers |
+|---|---|
+| [App flows](docs/design/app-flows.md) | End-to-end flows, object model, key screens with wireframes ([HTML](docs/design/app-flows.html)), manual-fix tooling, and open decisions for the app. |
 
 ## Prototype
 
