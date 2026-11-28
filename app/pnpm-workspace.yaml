@@ -1,0 +1,4 @@
+# Unicron is installed from its GitHub Release tarballs (no registry account needed).
+# @unicron/ui depends on an exact @unicron/tokens; this pins that to the same tarball.
+overrides:
+  "@unicron/tokens": https://github.com/snds/unicron/releases/download/%40unicron%2Ftokens%402.3.0/unicron-tokens-2.3.0.tgz
