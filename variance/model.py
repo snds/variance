@@ -99,7 +99,8 @@ class Icon:
             def cross(p1, p2, p3, p4):
                 d = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
                 a, b, c, e = d(p1, p2, p3), d(p1, p2, p4), d(p3, p4, p1), d(p3, p4, p2)
-                if a == b == 0: return False                    # collinear: not a crossing
+                tol = 1e-6 * ((p2[0] - p1[0]) ** 2 + (p2[1] - p1[1]) ** 2 + (p4[0] - p3[0]) ** 2 + (p4[1] - p3[1]) ** 2)
+                if abs(a) <= tol and abs(b) <= tol: return False      # collinear (to rounding): not a crossing
                 return a * b <= 0 and c * e <= 0             # <= : the line may cross right at a sample
             for i in range(n):
                 for j in range(i + 2, n):
@@ -126,10 +127,18 @@ class Icon:
                 for sg in segs:
                     n = max(2, int(geom._seg_len(sg) / 2.0)); cpts.extend(geom.bez(sg, k / n) for k in range(n + 1))
                 tree = cKDTree(np.asarray(cpts))
+                areas = []
                 for sd in ("left", "right"):
                     side = geom.offset_side(segs, closed, lambda si: hw, sd, part.get("join", "round"))
                     d, _ = tree.query(np.asarray(side, float))
                     if (d < hw * 0.96 - 0.5).any(): hit = True; break
+                    areas.append(geom.signed_area(side))
+                # a closed line smaller than its stroke: the inside offset turns inside
+                # out and comes back bigger than the line (Lucide's skull's nose), so
+                # neither side lies inside it and it would cut a hole
+                if not hit and closed and len(areas) == 2:
+                    a0 = abs(geom.signed_area(cpts))
+                    if min(abs(a) for a in areas) >= a0 or areas[0] * areas[1] < 0: hit = True
             self._counter[key] = hit
         return self._counter[key]
 

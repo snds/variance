@@ -185,7 +185,16 @@ def offset_side(segs, closed, dist, side, join="round", like=None):
         oa, ob = sgn * dist(j), sgn * dist((j + 1) % len(segs))
         pa, pb = pieces[j][-1], pieces[(j + 1) % len(segs)][0]
         v = a[3]
-        if outer and join == "round":
+        if outer and dist(j) < 0 and dist((j + 1) % len(segs)) < 0:
+            # an anchored stroke at a thin weight: this side has crossed the
+            # centre-line, so here it runs on the inside of the corner. Meet at
+            # the offset lines' intersection (an arc would twist into a loop),
+            # keeping the join's point count.
+            x = _intersect(pa, t0, pb, t1)
+            if x is not None and math.dist(x, v) < 4 * max(abs(oa), abs(ob)) + 1:
+                pieces[j][-1] = x; pieces[(j + 1) % len(segs)][0] = x
+            extra[j] = [pieces[j][-1]] * ROUND_JOIN_PTS
+        elif outer and join == "round":
             r = (abs(oa) + abs(ob)) / 2
             a0 = math.atan2(pa[1] - v[1], pa[0] - v[0]); a1 = math.atan2(pb[1] - v[1], pb[0] - v[0])
             if abs(oa) < 1e-9 and abs(ob) < 1e-9:
