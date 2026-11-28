@@ -85,6 +85,39 @@ class Icon:
         if ci is None: return False
         return (pid, ci) in self.plan(style)["details"]
 
+    def self_crossing(self, pid, ci):
+        """Does this closed centre-line cross itself? From the source."""
+        key = ("x", pid, ci)
+        if key not in self._counter:
+            segs = self.sk[pid][ci][0]
+            pts = [geom.bez(s, (k + 0.37) / 8) for s in segs for k in range(8)]   # off the segment ends and middles
+            n = len(pts); hit = False
+            def cross(p1, p2, p3, p4):
+                d = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+                a, b, c, e = d(p1, p2, p3), d(p1, p2, p4), d(p3, p4, p1), d(p3, p4, p2)
+                if a == b == 0: return False                    # collinear: not a crossing
+                return a * b <= 0 and c * e <= 0             # <= : the line may cross right at a sample
+            for i in range(n):
+                for j in range(i + 2, n):
+                    if i == 0 and j == n - 1: continue
+                    if cross(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]): hit = True; break
+                if hit: break
+            self._counter[key] = hit
+        return self._counter[key]
+
+    def inradius(self, pid, ci):
+        """The widest a closed centre-line's inside gets: half the width of
+        the biggest circle that fits in it, in units, from the source."""
+        key = ("inr", pid, ci)
+        if key not in self._counter:
+            from . import raster as R
+            from scipy import ndimage as ndi
+            segs = self.sk[pid][ci][0]
+            poly = [geom.bez(s, k / 16) for s in segs for k in range(16)]
+            m = R.mask([poly])
+            self._counter[key] = float(ndi.distance_transform_edt(m).max()) * (960.0 / R.RES) if m.any() else 0.0
+        return self._counter[key]
+
     def degenerate(self, pid, ci):
         segs = self.sk[pid][ci][0]
         poly = [geom.bez(s, k / 8) for s in segs for k in range(8)]
@@ -231,8 +264,18 @@ class Icon:
             sd = [self.sides(part, ci, si, w, style) for si in range(len(segs))]
             cs = geom.stroke_contours(segs, closed, lambda si: sd[si][0], lambda si: sd[si][1],
                                       part.get("cap", "butt"), part.get("join", "round"), self.ends(part, ci, w)[0])
+            if closed and len(segs) >= 2 and self.self_crossing(part["id"], ci):
+                # a closed line that crosses itself (an infinity sign) has no one
+                # inside: draw it as two open halves with round ends, which meet
+                # flush, so the ink is the line's and nothing else
+                h = len(segs) // 2; out = []
+                for a, b in ((0, h), (h, len(segs))):
+                    out += [(c, info) for c in geom.stroke_contours(segs[a:b], False, lambda si, a=a: sd[a + si][0],
+                                                                    lambda si, a=a: sd[a + si][1], "round", part.get("join", "round"))]
+                return out
             if closed:
-                outer, inner = (cs[0], cs[1]) if self.counter_side(part["id"], ci) == "right" else (cs[1], cs[0])
+                side = self.counter_side(part["id"], ci)
+                outer, inner = (cs[0], cs[1]) if side == "right" else (cs[1], cs[0])
                 if fill and not role.get("open") and not self.keeps_counter(part["id"], ci, style):
                     inner = _collapse(inner, fill)
                 return [(outer, info), (inner, dict(info, role="ink" if ko else "counter"))]

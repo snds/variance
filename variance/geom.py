@@ -98,7 +98,17 @@ def tangent(s, t):
 
 def left_of(t): return (t[1], -t[0])   # left of the direction of travel, on screen (y down)
 
-def steps_of(s): return 1 if is_line(s) else CURVE_STEPS
+STEP_DEG = 3           # a curve gets one sample per this much turning, so tight curves stay smooth
+
+def steps_of(s):
+    """Samples for one segment, from the source segment alone (so every
+    master gets the same count): lines 1, curves one per STEP_DEG of
+    turning, at least 4 and at most 64."""
+    if is_line(s): return 1
+    turn_sum = 0.0; prev = tangent(s, 0.0)
+    for k in range(1, 17):
+        t = tangent(s, k / 16); turn_sum += abs(turn(prev, t)); prev = t
+    return int(min(64, max(4, math.ceil(math.degrees(turn_sum) / STEP_DEG))))
 
 def signed_area(pts):
     return 0.5 * sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
@@ -208,12 +218,50 @@ def cap_points(a, b, t, cap, ext):
                  cy + r * math.sin(a0 + sg * math.pi * k / (ROUND_CAP_PTS + 1))) for k in range(1, ROUND_CAP_PTS + 1)]
     return [(a[0] + t[0] * ext, a[1] + t[1] * ext), (b[0] + t[0] * ext, b[1] + t[1] * ext)]
 
+def untangle(side, segs, closed, dmin):
+    """Where a curve bends tighter than the stroke is wide, its offset side
+    loops back over the line (a swallowtail) and cuts into the ink. Points
+    that ended up nearer the centre-line than the side's own distance are
+    such a loop: each run of them moves to the middle of the good points on
+    either side, which is about where the two branches cross. Point count
+    and order never change."""
+    if dmin <= 2.0 or len(side) < 3: return side
+    import numpy as np
+    from scipy.spatial import cKDTree
+    if all(is_line(sg) for sg in segs): return side       # straight lines: corners are handled by the joins
+    cpts, curvy = [], []
+    for sg in segs:
+        n = max(2, int(_seg_len(sg) / 2.0)); cpts.extend(bez(sg, k / n) for k in range(n + 1))
+        curvy.extend([not is_line(sg)] * (n + 1))
+    d, idx = cKDTree(np.asarray(cpts)).query(np.asarray(side, float))
+    # only a loop thrown by a curve counts; near a straight line's corner the
+    # join already placed the points
+    bad = (d < dmin * 0.96 - 0.5) & np.asarray(curvy)[idx]
+    if not bad.any() or bad.all(): return side
+    n = len(side); out = list(side)
+    i = 0
+    while i < n:
+        if not bad[i]: i += 1; continue
+        j = i
+        while j < n and bad[j]: j += 1
+        a = i - 1; b = j
+        if closed:
+            if a < 0: a = max(k for k in range(n) if not bad[k])
+            if b >= n: b = min(k for k in range(n) if not bad[k])
+        pa = side[a] if a >= 0 else side[b % n]; pb = side[b] if b < n else side[a]
+        m = ((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2)
+        for k in range(i, j): out[k] = m
+        i = j
+    return out
+
 def stroke_contours(segs, closed, left, right, cap="round", join="round", ends=(0.0, 0.0)):
     """Outline of one stroke contour. left(si), right(si): distances of each
     side from the centre-line. Closed -> two contours (outer, inner);
     open -> one ring. ends = (start, end) extra length (+ longer, - shorter)."""
     L = offset_side(segs, closed, left, "left", join)
     R = offset_side(segs, closed, right, "right", join)
+    L = untangle(L, segs, closed, min(left(i) for i in range(len(segs))))
+    R = untangle(R, segs, closed, min(right(i) for i in range(len(segs))))
     if closed:
         return [L, R[::-1]]
     t0 = tangent(segs[0], 0.0); t1 = tangent(segs[-1], 1.0)
