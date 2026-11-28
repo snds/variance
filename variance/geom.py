@@ -14,9 +14,9 @@ from fontTools.pens.basePen import BasePen
 
 CURVE_STEPS = 10        # samples per curved segment (lines use 1)
 CORNER_DEG = 10         # turns sharper than this are corners
-ROUND_JOIN_PTS = 5      # points inserted on the outer side of a round corner
-ROUND_CAP_PTS = 9       # points around a round cap
-DOT_PTS = 24            # points around a dot
+ROUND_JOIN_PTS = 11     # points inserted on the outer side of a round corner (every 7.5° on a right angle)
+ROUND_CAP_PTS = 29      # points around a round cap (every 6°: a coarser arc cuts the cap's area enough to show on short dashes)
+DOT_PTS = 60            # points around a dot (every 6°)
 
 # ---- Parsing -----------------------------------------------------------------
 
@@ -54,6 +54,16 @@ def contours_of(d):
     out = []
     for segs, closed in zip(pen.contours, pen.closed):
         keep = [s for s in segs if _seg_len(s) > 1e-6]
+        # a sliver segment (under half a unit, an export's rounding left-over)
+        # has no real direction, so as a corner it pokes out a spike: fold it
+        # into its neighbour
+        while len(keep) > 1 and any(_seg_len(s) < 0.5 for s in keep):
+            i = next(i for i, s in enumerate(keep) if _seg_len(s) < 0.5)
+            t = keep.pop(i)
+            if i < len(keep):
+                n = keep[i]; keep[i] = (t[0], n[1], n[2], n[3])
+            else:
+                n = keep[i - 1]; keep[i - 1] = (n[0], n[1], n[2], t[3])
         if keep and sum(_seg_len(s) for s in keep) < 2.0:
             # a tiny loop drawn to mark a dot (Heroicons' "h.008v.008"): a dot
             xs = [s[0][0] for s in keep]; ys = [s[0][1] for s in keep]
@@ -175,7 +185,16 @@ def offset_side(segs, closed, dist, side, join="round", like=None):
         oa, ob = sgn * dist(j), sgn * dist((j + 1) % len(segs))
         pa, pb = pieces[j][-1], pieces[(j + 1) % len(segs)][0]
         v = a[3]
-        if outer and join == "round":
+        if outer and dist(j) < 0 and dist((j + 1) % len(segs)) < 0:
+            # an anchored stroke at a thin weight: this side has crossed the
+            # centre-line, so here it runs on the inside of the corner. Meet at
+            # the offset lines' intersection (an arc would twist into a loop),
+            # keeping the join's point count.
+            x = _intersect(pa, t0, pb, t1)
+            if x is not None and math.dist(x, v) < 4 * max(abs(oa), abs(ob)) + 1:
+                pieces[j][-1] = x; pieces[(j + 1) % len(segs)][0] = x
+            extra[j] = [pieces[j][-1]] * ROUND_JOIN_PTS
+        elif outer and join == "round":
             r = (abs(oa) + abs(ob)) / 2
             a0 = math.atan2(pa[1] - v[1], pa[0] - v[0]); a1 = math.atan2(pb[1] - v[1], pb[0] - v[0])
             if abs(oa) < 1e-9 and abs(ob) < 1e-9:

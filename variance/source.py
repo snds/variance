@@ -186,5 +186,18 @@ def read_source(text):
     return parts
 
 def skeleton(part):
-    """Parsed centre-line: [(segments, closed, dot_point)]."""
-    return geom.contours_of(part["d"])
+    """Parsed centre-line: [(segments, closed, dot_point)].
+    A filled shape's open subpath is filled as if closed by a straight line
+    back to its start (SVG's rule), so it gets that line as a segment."""
+    out = geom.contours_of(part["d"])
+    if part.get("kind") == "stroke": return out
+    fixed = []
+    for segs, closed, dot in out:
+        if segs and not closed:
+            a, b = segs[-1][3], segs[0][0]
+            if math.dist(a, b) >= 1.0:
+                segs = segs + [(a, (a[0] + (b[0] - a[0]) / 3, a[1] + (b[1] - a[1]) / 3),
+                                (a[0] + 2 * (b[0] - a[0]) / 3, a[1] + 2 * (b[1] - a[1]) / 3), b)]
+            closed = True
+        fixed.append((segs, closed, dot))
+    return fixed

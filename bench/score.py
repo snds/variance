@@ -1,6 +1,6 @@
 """Score 1000 icons per set and write a scoreboard.
 
-    python bench/score.py <cache dir> <work dir> [set ...] [--n 1000] [--jobs 4]
+    python bench/score.py <cache dir> <work dir> [set ...] [--n 1000] [--jobs 4] [--fit]
 
 <cache dir> is what bench/fetch.py filled. For each set, 1000 icons are
 picked evenly across the alphabet (the same ones every run), imported into
@@ -19,6 +19,13 @@ What "match" means (stated in the scoreboard):
             1/300 px, finer than the rasteriser.
   exports : no blocking finding.
 An icon matches when it exports and meets every test it has.
+
+--fit scores a second copy of each set (<work dir>/<set>-fit/) after Fit to
+reference has placed each icon on the designer's own thin and bold drawings
+(a resize and move per weight, a nudge per part, a move per edge). That is
+reported apart from the generator-only score: it uses the answer it's
+scored against, so it shows what the fix tooling can reach, not what the
+generator does unaided.
 """
 import json, os, re, sys, time
 from multiprocessing import Pool
@@ -76,9 +83,12 @@ def iou(a, b):
     return float((a & b).sum() / u) if u else 1.0
 
 def score_one(args):
-    root, name, fill_ref = args
+    root, name, fill_ref, fit = args
     st = P.Set(root)
     try:
+        if fit and st.references(name):
+            from variance import fit as FT
+            FT.fit_placement(st, name)
         ic = st.icon(name); style = st.style
         fs = C.findings(st, name)
         status = C.status(st, name, fs)
@@ -110,8 +120,9 @@ def matches(r):
     keys = ["src_iou"] + [k for k in r if re.match(r"ref\d+_edge$", k)]
     return all((r.get(k) or 0) >= MATCH for k in keys)
 
-def run(cache, work, sid, n, jobs):
-    root = os.path.join(work, sid)
+def run(cache, work, sid, n, jobs, fit=False):
+    tag = sid + ("-fit" if fit else "")
+    root = os.path.join(work, tag)
     picks = sources(cache, sid, n)
     st = P.Set.create(root, f"Bench {sid}") if not os.path.exists(os.path.join(root, "set.json")) else P.Set(root)
     fills = {}
@@ -129,10 +140,10 @@ def run(cache, work, sid, n, jobs):
         print(sid, "weight curve", FT.fit_weight_curve(st, names))
     t = time.time()
     with Pool(jobs) as pool:
-        rows = pool.map(score_one, [(root, nm, fills[nm]) for nm in names], chunksize=4)
+        rows = pool.map(score_one, [(root, nm, fills[nm], fit) for nm in names], chunksize=4)
     failed = len(picks) - len(names)
-    json.dump({"set": sid, "picked": len(picks), "import_failed": failed, "rows": rows,
-               "seconds": round(time.time() - t)}, open(os.path.join(work, sid + ".json"), "w"), indent=0)
+    json.dump({"set": sid, "fit": fit, "picked": len(picks), "import_failed": failed, "rows": rows,
+               "seconds": round(time.time() - t)}, open(os.path.join(work, tag + ".json"), "w"), indent=0)
     return rows, failed, len(picks)
 
 def summary(rows, failed, picked):
@@ -151,13 +162,31 @@ def summary(rows, failed, picked):
     s["codes"] = dict(sorted(codes.items(), key=lambda kv: -kv[1]))
     return s
 
+def scoreboard(work):
+    """Every <set>.json in <work dir>, as one table."""
+    lines = ["# Scoreboard", "", "Match: exports, IoU >= 0.99 with the source at wght 400 FILL 0, and where the set ships",
+             "the designer's thin and bold drawings, 99% of edges within 0.25 px of them both ways (see bench/score.py).", "",
+             "| Set | Scored with | Icons | Match | Match % | Exports | Source 99% | wght 100 edges 99% | wght 700 edges 99% |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for f in sorted(os.listdir(work)):
+        if not f.endswith(".json"): continue
+        d = json.load(open(os.path.join(work, f)))
+        s = summary(d["rows"], d["import_failed"], d["picked"])
+        ref = lambda w: f"{s[f'ref{w}_edge_99']} of {s[f'ref{w}_edge_n']}" if f"ref{w}_edge_n" in s else "n/a"
+        lines.append(f"| {d['set']} | {'generator + fit' if d.get('fit') else 'generator only'} | {d['picked']} | {s['match']} | "
+                     f"{100 * s['match_pct']:.1f}% | {s['exports']} | {s['src_99']} | {ref(100)} | {ref(700)} |")
+    open(os.path.join(work, "scoreboard.md"), "w").write("\n".join(lines) + "\n")
+
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    opts = dict(zip(sys.argv[1::1], sys.argv[2::1]))
+    fit = "--fit" in sys.argv
+    argv = [a for a in sys.argv if a != "--fit"]
+    args = [a for a in argv[1:] if not a.startswith("--")]
+    opts = dict(zip(argv[1::1], argv[2::1]))
     n = int(opts.get("--n", 1000)); jobs = int(opts.get("--jobs", 4))
     cache, work = args[0], args[1]
     sets = [a for a in args[2:] if a not in (str(n), str(jobs))] or ["lucide", "tabler", "heroicons", "phosphor", "material"]
     os.makedirs(work, exist_ok=True)
     for sid in sets:
-        rows, failed, picked = run(cache, work, sid, n, jobs)
-        print(sid, json.dumps(summary(rows, failed, picked)))
+        rows, failed, picked = run(cache, work, sid, n, jobs, fit)
+        print(sid + (" (fit)" if fit else ""), json.dumps(summary(rows, failed, picked)))
+    scoreboard(work)
