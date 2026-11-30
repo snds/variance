@@ -76,8 +76,15 @@ class Set:
         hit = self._icons.get(name)
         if hit and hit[0] == stamp: return hit[1]
         parts = S.read_source(open(src).read())
-        ic = M.Icon(name, parts, self.settings(name))
+        sets = self.settings(name)
+        ic = M.Icon(name, parts, sets)
         ic.curve = curve
+        alt = sets.get("alternate")
+        if alt and alt.get("steps"):
+            # a second glyph past a weight, built from the same source (alternates.py)
+            from . import alternates as A
+            ic.alt = M.Icon(name + ".alt", A.parts_of(parts, alt), alt.get("settings") or {})
+            ic.alt.curve = curve; ic.alt_from = alt.get("from", A.SWITCH)
         self._icons[name] = (stamp, ic)
         return ic
 

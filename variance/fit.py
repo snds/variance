@@ -108,6 +108,17 @@ def fit_weight_curve(st, names=None):
     st.meta["weight_curve"] = [list(x) for x in out]; st.save_meta()
     return out
 
+def topology(m, min_area=100):
+    """(pieces, holes) a reader would see: pieces 8-connected, holes not
+    touching the border, each at least min_area pixels (0.25 px² at 24 px)."""
+    from scipy import ndimage as ndi
+    lab, n = ndi.label(m, structure=np.ones((3, 3), bool))
+    pieces = int((ndi.sum(m, lab, range(1, n + 1)) >= min_area).sum()) if n else 0
+    bg, k = ndi.label(~m)
+    border = set(np.unique(np.concatenate([bg[0], bg[-1], bg[:, 0], bg[:, -1]])))
+    sizes = ndi.sum(~m, bg, range(1, k + 1)) if k else []
+    return pieces, int(sum(1 for i in range(1, k + 1) if i not in border and sizes[i - 1] >= min_area))
+
 # ---- placement: fit a frame per glyph and nudges per part to a reference ----
 
 def _edge_field(ref_polys):
@@ -292,10 +303,11 @@ def fit_placement(st, name, style=None, nudges=True):
                 nv = list((ic.settings.get("nudge") or {}).get(grp, {}).get(str(w), [0.0, 0.0])) + [1.0, 1.0]
                 gc = np.array(ic.group_centre(grp))
                 outl = np.array([geom.bez(sg2, t) for sg2 in segs for t in (0, .25, .5, .75)])
+                held = ic.edge_moves(part["id"], ci, w, len(segs)) if ic.settings.get("holds") else [0.0] * len(segs)
                 for si, sg in enumerate(segs):
                     ts = np.linspace(0.15, 0.85, 8)
                     P = np.array([geom.bez(sg, t) for t in ts]); N = np.array([geom.left_of(geom.tangent(sg, t)) for t in ts]) * sgn
-                    P = gc + (P + N * base - gc) * np.array(nv[2:4]) + np.array(nv[:2])
+                    P = gc + (P + N * (base + held[si]) - gc) * np.array(nv[2:4]) + np.array(nv[:2])
                     P = np.column_stack([480 + (P[:, 0] - 480) * fr[0] + fr[1], 480 + (P[:, 1] - 480) * fr[0] + fr[2]])
                     e = -N if hole else N                                  # from ink to empty
                     c0 = edge_cost(P, e)
@@ -311,12 +323,24 @@ def fit_placement(st, name, style=None, nudges=True):
                         edges.setdefault(f"{part['id']}.{ci}.{si}", {})[str(w)] = round(float(ds[k]), 1)
     if edges: sets["edges"] = edges
 
-    # keep a weight's fixes only where they raise the two-way edge score
+    # keep a weight's fixes only where they raise the two-way edge score, and
+    # never where they tear the art: a result whose pieces and holes match
+    # neither the drawing's nor the unfitted master's is refused, however well
+    # its edges score (Phosphor's motorcycle, Material's lift_to_talk)
+    plain = M.Icon(name, st.icon(name).parts, {k: v for k, v in sets.items() if k not in ("frame", "nudge", "edges")})
+    plain.curve = st.curve()
+    memo = {}
     def two_way(settings, w, path):
         ic = M.Icon(name, st.icon(name).parts, settings); ic.curve = st.curve()
-        r = R.mask(R.drawing_polys(open(path).read()))
+        if path not in memo:
+            r = R.mask(R.drawing_polys(open(path).read()))
+            memo[path] = (r, topology(r), topology(R.mask([c for c, _ in plain.outline({"wght": w, "FILL": 0}, style)])))
+        r, tr, tp = memo[path]
         m = R.mask([c for c, _ in ic.outline({"wght": w, "FILL": 0}, style)])
-        return min(R.edge_score(m, r) or 0, R.edge_score(r, m) or 0)
+        sc = min(R.edge_score(m, r) or 0, R.edge_score(r, m) or 0)
+        t = topology(m)
+        if t != tr and t != tp: return sc - 1.0
+        return sc
     for w, path in sorted(st.references(name).items()):
         k = str(w)
         def drop(tab, nested): return ({g: {x: v for x, v in t.items() if x != k} for g, t in tab.items()} if nested
@@ -324,15 +348,32 @@ def fit_placement(st, name, style=None, nudges=True):
         full = dict(sets, frame=frame, nudge=nudge, edges=edges)
         placed = dict(sets, frame=frame, nudge=nudge, edges=drop(edges, True))
         none = dict(sets, frame=drop(frame, False), nudge=drop(nudge, True), edges=drop(edges, True))
-        scores = [two_way(full, w, path), two_way(placed, w, path), two_way(none, w, path)]
+        # nudges move one part on its own, and are what tears a redrawn icon;
+        # the frame alone (with or without edges) is offered too
+        fr_e = dict(sets, frame=frame, nudge=drop(nudge, True), edges=edges)
+        fr = dict(sets, frame=frame, nudge=drop(nudge, True), edges=drop(edges, True))
+        cands = [full, placed, fr_e, fr, none]
+        scores = [two_way(c, w, path) for c in cands]
         pick = int(np.argmax(scores))                      # ties go to the fuller fix only if it's strictly better
-        if pick >= 1:
-            for t in edges.values(): t.pop(k, None)
-        if pick == 2:
-            frame.pop(k, None)
+        if pick in (1, 3, 4) and any(k in t for t in edges.values()):
+            # the edges together lost (often by tearing the art): add them back one
+            # at a time, biggest first, keeping each only if the whole gets better
+            trial = {e: t.pop(k) for e, t in edges.items() if k in t}
+            cur = scores[pick]
+            for e, v in sorted(trial.items(), key=lambda kv: -abs(kv[1])):
+                edges[e][k] = v
+                sc = two_way(dict(cands[pick], edges=edges), w, path)
+                if sc > cur + 1e-4: cur = sc
+                else: edges[e].pop(k)
+            if any(k in t for t in edges.values()):
+                scores[pick] = cur
+                cands[pick] = dict(cands[pick], edges=edges)
+        if pick in (2, 3, 4):
             for t in nudge.values(): t.pop(k, None)
+        if pick == 4:
+            frame.pop(k, None)
         # then drop any one shape's fixes that hurt the whole (each edge was fit on its own)
-        if pick < 2:
+        if pick < 4:
             cur = scores[pick]
             keys = sorted({e.rsplit(".", 1)[0] for e, t in edges.items() if k in t}) + [("n", g) for g, t in nudge.items() if k in t]
             for key in keys:

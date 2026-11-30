@@ -313,7 +313,13 @@ def solid_contour(segs, dist):
     # y runs down, so a positive signed area runs clockwise on screen, and
     # the outside of a clockwise contour is on its left
     side = "left" if signed_area(pts) > 0 else "right"
-    return offset_side(segs, True, dist, side, "miter")
+    out = offset_side(segs, True, dist, side, "miter")
+    # moving in (a shape thinning, or a hole widening into ink): where the
+    # contour bends tighter than the move, the offset loops back over the
+    # ink. Same untangling as a stroke's inside (point count unchanged).
+    dmin = -max(dist(i) for i in range(len(segs)))
+    if dmin > 2.0: out = untangle(out, segs, True, dmin)
+    return out
 
 def path_d(contours, nd=1):
     """Contours of points -> SVG path data."""
