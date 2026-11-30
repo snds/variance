@@ -9,10 +9,14 @@ designers do, as ordinary source settings. A fourth tool, alternates, handles
 the cases no setting can fix: it swaps in a simpler glyph past wght 550.
 
 On the 40 worst icons from [Where weights break](https://claude.ai/artifact/AxQtPD7g9YYQ6nAJQ1cSUU),
-**WORST_TOTAL of 40 are now clean at every weight**. None were before. On the
-1000-icon samples, the rules fix **SWEEP_FIXED icons and break none**
-(table below). What is still out of reach: Material's thin weights, where the
+**18 of 40 are now clean at every weight**. None were before. On the
+1000-icon samples, the rules fix **816 icons and break 48**
+(table below). Every break is in Material or Phosphor, where a rule can
+hold open a gap that this designer closed; Lucide, Tabler, and Heroicons
+break none. What is still out of reach: Material's thin weights, where the
 designer reshapes parts rather than thinning them.
+
+Before/after strips for all 40: [Rules for breaking weights](https://claude.ai/artifact/2ixJD2GfYPXZsWwPtksm9x).
 
 ## What designers do
 
@@ -68,8 +72,8 @@ stayed.
 median, and one designer sometimes closes a gap the median keeps open. So
 where an icon has the designer's own thin and bold, Fit to reference runs
 with the rules and without them, and the icon keeps whichever lands closer
-(`rules.apply_with_fit`). On Phosphor this cut the icons the rules broke from
-26 to 10, with every fix kept.
+(`rules.apply_with_fit`). This cut the icons the rules broke from 26 to 10 on
+Phosphor and from 68 to 38 on Material, while keeping 134 of 135 fixes.
 
 ## Alternates: when the parts must change
 
@@ -112,7 +116,57 @@ Phosphor thin and bold), 99% of edges within 0.25 px of the drawing. Elsewhere,
 the same visible pieces and holes as wght 400 (area ≥ 0.25 px², so pinholes
 don't count).
 
-WORST_TABLE
+| Set | Icon | Weights clean | Worst edge score (designer weights) | Clean at every weight | Note |
+|---|---|---|---|---|---|
+| Material | `arrows_more_down` | 4 → 4 of 7 | 72% → 72% | no |  |
+| Material | `flutter` | 3 → 4 of 7 | 81% → 81% | no |  |
+| Material | `lasso_select` | 5 → 5 of 7 | 72% → 73% | no |  |
+| Material | `lift_to_talk` | 1 → 1 of 7 | 77% → 85% | no |  |
+| Material | `location_city` | 4 → 4 of 7 | 68% → 68% | no |  |
+| Material | `tablet` | 4 → 6 of 7 | 71% → 98% | no |  |
+| Material | `transition_fade` | 2 → 7 of 7 | 34% → 100% | yes |  |
+| Material | `wb_shade` | 3 → 7 of 7 | 85% → 100% | yes |  |
+| Phosphor | `circle_half` | 5 → 6 of 8 | 69% → 88% | no | alternate |
+| Phosphor | `circle_half_tilt` | 5 → 5 of 8 | 68% → 87% | no | alternate |
+| Phosphor | `globe_stand` | 7 → 8 of 8 | 72% → 100% | yes |  |
+| Phosphor | `lock_laminated_open` | 7 → 8 of 8 | 58% → 100% | yes | alternate |
+| Phosphor | `motorcycle` | 6 → 7 of 8 | 76% → 78% | no |  |
+| Phosphor | `stack_overflow_logo` | 7 → 8 of 8 | 75% → 100% | yes | alternate |
+| Phosphor | `thermometer_hot` | 6 → 7 of 8 | 69% → 76% | no | alternate |
+| Phosphor | `tornado` | 6 → 8 of 8 | 60% → 100% | yes | alternate |
+| Lucide | `align_end_vertical` | 6 → 7 of 7 | n/a | yes |  |
+| Lucide | `bike` | 4 → 6 of 7 | n/a | no |  |
+| Lucide | `bot_off` | 4 → 7 of 7 | n/a | yes |  |
+| Lucide | `bug_off` | 2 → 7 of 7 | n/a | yes |  |
+| Lucide | `fish` | 5 → 7 of 7 | n/a | yes |  |
+| Lucide | `mic_off` | 5 → 7 of 7 | n/a | yes |  |
+| Lucide | `plane_off` | 5 → 5 of 7 | n/a | no |  |
+| Lucide | `umbrella_off` | 5 → 7 of 7 | n/a | yes |  |
+| Tabler | `album_off` | 4 → 5 of 7 | n/a | no |  |
+| Tabler | `bolt_off` | 2 → 4 of 7 | n/a | no |  |
+| Tabler | `brand_hbo` | 4 → 7 of 7 | n/a | yes |  |
+| Tabler | `cactus_off` | 3 → 6 of 7 | n/a | no |  |
+| Tabler | `highlight_off` | 4 → 4 of 7 | n/a | no |  |
+| Tabler | `radioactive_off` | 1 → 2 of 7 | n/a | no |  |
+| Tabler | `scale_off` | 4 → 6 of 7 | n/a | no |  |
+| Tabler | `subtitles_off` | 4 → 6 of 7 | n/a | no |  |
+| Heroicons | `academic_cap_16_solid` | 2 → 3 of 7 | n/a | no |  |
+| Heroicons | `academic_cap_24_outline` | 6 → 7 of 7 | n/a | yes |  |
+| Heroicons | `briefcase_24_solid` | 3 → 7 of 7 | n/a | yes |  |
+| Heroicons | `building_library_24_solid` | 3 → 7 of 7 | n/a | yes |  |
+| Heroicons | `cake_24_solid` | 3 → 6 of 7 | n/a | no |  |
+| Heroicons | `globe_europe_africa_24_outline` | 4 → 7 of 7 | n/a | yes |  |
+| Heroicons | `scissors_24_solid` | 2 → 6 of 7 | n/a | no |  |
+| Heroicons | `user_group_24_outline` | 4 → 7 of 7 | n/a | yes |  |
+
+| Set | Clean at every weight |
+|---|---|
+| Material | 2 / 8 |
+| Phosphor | 4 / 8 |
+| Lucide | 6 / 8 |
+| Tabler | 1 / 8 |
+| Heroicons | 5 / 8 |
+| **All** | **18 / 40** |
 
 ### Still out of reach
 
@@ -136,7 +190,13 @@ reference in both columns. For those two, the after column is the full sweep wit
 the guarded rules, then the icons whose result changed run again with
 `apply_with_fit`.
 
-SWEEP_TABLE
+| Set | Before | After | Fixed | Broke |
+|---|---|---|---|---|
+| Material | 595 / 1000 | **645 / 1000** | 88 | 38 |
+| Phosphor | 787 / 1000 | **823 / 1000** | 46 | 10 |
+| Lucide | 807 / 1000 | **927 / 1000** | 120 | 0 |
+| Tabler | 472 / 1000 | **840 / 1000** | 368 | 0 |
+| Heroicons | 653 / 1000 | **847 / 1000** | 194 | 0 |
 
 ## Reproduce
 
