@@ -26,6 +26,7 @@ Research phase, with a first working app. See [docs/research](docs/research/) an
 | [09 · All six masters, and fitting to a drawing](docs/research/09-all-masters-and-fit.md) | The controls at every master, a fit read straight off a drawing, angled ends, and where the learned rule stops. [HTML](docs/research/09-all-masters-and-fit.html). |
 | [10 · Knockouts, cuts, and outlined art](docs/research/10-knockouts-cuts-and-outlined-art.md) | The FILL knockout rule, cuts and knockout strokes, and filled art that keeps its holes. |
 | [11 · Scoreboard: 1000 icons per set](docs/research/11-scoreboard-1000-per-set.md) | What "match" means, per-set scores for Lucide, Tabler, Heroicons, Phosphor and Material, Fit to reference, and what can't reach 99%. |
+| [12 · Rules for breaking weights](docs/research/12-rules-for-breaking-weights.md) | What designers do where parts collide at thin and bold, three rules that redraw those spots as source settings, alternate glyphs past a weight, and before/after on the worst 40 and on 1000 icons per set. |
 
 ## App
 
