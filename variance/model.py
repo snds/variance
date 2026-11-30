@@ -223,6 +223,8 @@ class Icon:
     def ends(self, part, ci, w):
         e = self.settings.get("ends", {}).get(part["id"], {}).get(str(ci), {}).get(wkey(w))
         if e is not None: return tuple(e), {"tier": "Manual", "why": f"End moved at wght {wkey(w)}"}
+        e = (self.settings.get("rule_ends") or {}).get(part["id"], {}).get(str(ci), {}).get(wkey(w))
+        if e is not None: return tuple(e), {"tier": "Context", "why": f"Rule: end held back so a gap stays open at wght {wkey(w)}"}
         return (0.0, 0.0), {"tier": "Style", "why": "Ends follow the width"}
 
     # ---- outlines ---------------------------------------------------------------
@@ -288,13 +290,15 @@ class Icon:
         """Extra outward move of each edge of a filled shape's contour at
         wght w (units, along the contour's own outside; 0 at the default):
         settings edges["pid.ci.si"][wkey]. Fit writes these from a
-        reference; a designer can drag an edge to set one."""
-        table = self.settings.get("edges") or {}
+        reference; a designer can drag an edge to set one. Rules write
+        holds["pid.ci.si"][wkey] (rules.py: an edge that faces a gap holds
+        still); the two add."""
         out = [0.0] * n
-        if not table: return out
-        for si in range(n):
-            t = table.get(f"{pid}.{ci}.{si}")
-            if t: out[si] = piecewise(w, sorted([(400, 0.0)] + [(int(k), float(v)) for k, v in t.items()]))
+        for table in (self.settings.get("edges") or {}, self.settings.get("holds") or {}):
+            if not table: continue
+            for si in range(n):
+                t = table.get(f"{pid}.{ci}.{si}")
+                if t: out[si] += piecewise(w, sorted([(400, 0.0)] + [(int(k), float(v)) for k, v in t.items()]))
         return out
 
     # ---- placement fixes: nudges per part and a frame per glyph, per weight
@@ -513,6 +517,8 @@ def at(icon, loc, style):
     the corners and everything between is interpolated, exactly as the
     variable font does it (masters share structure, so this is a plain mix)."""
     w = min(700, max(100, loc.get("wght", 400))); f = min(1, max(0, loc.get("FILL", 0)))
+    if getattr(icon, "alt", None) is not None and w >= icon.alt_from:
+        icon = icon.alt            # the font's rule swaps the alternate in here
     ws = AXES["wght"]
     if w <= ws[1]: w0, w1 = ws[0], ws[1]
     else: w0, w1 = ws[1], ws[2]

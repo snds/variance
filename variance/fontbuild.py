@@ -10,7 +10,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 from fontTools.ttLib.tables import ttProgram
 from fontTools.misc.timeTools import timestampSinceEpoch
-from fontTools.designspaceLib import DesignSpaceDocument, AxisDescriptor, SourceDescriptor
+from fontTools.designspaceLib import DesignSpaceDocument, AxisDescriptor, SourceDescriptor, RuleDescriptor
 from fontTools import varLib
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from . import model as M, checks as C, project as P
@@ -33,10 +33,10 @@ def _glyph(contours):
 
 def _cname(ch): return "lig." + ({"_": "underscore"}.get(ch, ch))   # letter glyphs for ligatures; never clash with icon names
 
-def _master(family, names, cps, glyphs):
+def _master(family, names, cps, glyphs, alts=()):
     fb = FontBuilder(UPM, isTTF=True)
     letters = [_cname(c) for c in LIGA_CHARS]
-    order = [".notdef", "space"] + letters + names
+    order = [".notdef", "space"] + letters + names + list(alts)   # alternates: no code point, swapped in by rvrn
     fb.setupGlyphOrder(order)
     cmap = {cps[n]: n for n in names}; cmap[0x20] = "space"
     cmap.update({ord(c): _cname(c) for c in LIGA_CHARS})
@@ -64,7 +64,7 @@ def build(st, exclude_blocked=True, include_review=True):
     include_review=False leaves out icons nobody has accepted yet."""
     names, excluded, glyph_hash = [], [], {}
     locs = M.masters()
-    per = {}
+    per = {}; alts = {}
     for n in st.names():
         fs = C.findings(st, n)
         if exclude_blocked and C.status(st, n, fs) == "blocked":
@@ -77,6 +77,11 @@ def build(st, exclude_blocked=True, include_review=True):
         outs = [[c for c, _ in ic.outline(l, st.style)] for l in locs]
         if not outs[0]: excluded.append({"name": n, "why": ["Nothing to draw."]}); continue
         names.append(n); per[n] = [_glyph(o) for o in outs]
+        if getattr(ic, "alt", None) is not None:
+            # a structural alternate (alternates.py): its own masters, swapped in past its weight
+            aouts = [[c for c, _ in ic.alt.outline(l, st.style)] for l in locs]
+            per[n + ".alt"] = [_glyph(o) for o in aouts]; alts[n] = (n + ".alt", ic.alt_from)
+            outs = outs + aouts + [[[(ic.alt_from, 0)]]]
         glyph_hash[n] = hashlib.sha256(json.dumps([[[(round(x), round(y)) for x, y in c] for c in o] for o in outs]).encode()).hexdigest()[:16]
     if not names:
         return {"ok": False, "error": "No icons can export yet.", "excluded": excluded}
@@ -87,9 +92,14 @@ def build(st, exclude_blocked=True, include_review=True):
         ax = AxisDescriptor(); ax.tag = ax.name = tag; ax.minimum, ax.default, ax.maximum = rng; ds.addAxis(ax)
     masters = []
     for i, l in enumerate(locs):
-        f = _master(fam, names, cps, {n: per[n][i] for n in names})
+        alt_names = [a for a, _ in alts.values()]
+        f = _master(fam, names, cps, {n: per[n][i] for n in names + alt_names}, alt_names)
         s = SourceDescriptor(); s.font = f; s.location = dict(l); s.name = s.filename = f"master-wght{l['wght']}-fill{l['FILL']}.ttf"
         ds.addSource(s); masters.append((s.filename, f))
+    for n, (a, frm) in sorted(alts.items()):
+        r = RuleDescriptor(); r.name = f"{n}.alt"
+        r.conditionSets.append([{"name": "wght", "minimum": frm, "maximum": 700}]); r.subs.append((n, a))
+        ds.addRule(r)
     vf, _, _ = varLib.build(ds)
     vf["head"].created = vf["head"].modified = BUILD_TIME
     buf = io.BytesIO(); vf.save(buf); data = buf.getvalue()

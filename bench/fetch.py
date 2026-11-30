@@ -17,6 +17,10 @@ PACKAGES = {
     "material-100": ("@material-symbols/svg-100", "0.49.0"),
     "material-400": ("@material-symbols/svg-400", "0.49.0"),
     "material-700": ("@material-symbols/svg-700", "0.49.0"),
+    "material-200": ("@material-symbols/svg-200", "0.49.0"),
+    "material-300": ("@material-symbols/svg-300", "0.49.0"),
+    "material-500": ("@material-symbols/svg-500", "0.49.0"),
+    "material-600": ("@material-symbols/svg-600", "0.49.0"),
 }
 
 def fetch(cache):
