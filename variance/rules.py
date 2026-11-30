@@ -361,3 +361,34 @@ def apply(st, name, ratio=None, guard=True):
                 else: keep.add(pid)
     st.save_settings(name, _merge(sets, gaps, bridges, keep))
     return {"keep_gaps": len(n1), "keep_bridges": len(n2), "ratio": ratio, "dropped": dropped}
+
+
+def quality(st, name):
+    """How well the icon does across the weight axis: weights that pass
+    (99% of edges within 0.25 px of the designer's drawing where there is
+    one, else the same pieces and holes as wght 400), then the edge scores
+    as a tiebreak."""
+    refs = st.references(name); ic = st.icon(name); bad = broken(st, name)
+    ok, total = 0, 0.0
+    for w in WEIGHTS:
+        if w == 400: continue
+        if w in refs:
+            e = R.edge_score(R.mask([c for c, _ in M.at(ic, {"wght": w, "FILL": 0}, st.style)]),
+                             R.mask(R.drawing_polys(open(refs[w]).read())))
+            ok += e >= 0.99; total += e
+        else: ok += w not in bad
+    return ok, total
+
+
+def apply_with_fit(st, name, ratio=None):
+    """For an icon with designer drawings: Fit to reference with the rules
+    and without them, and keep whichever lands closer. A rule written from
+    a set's median can hold open a gap this one designer closed."""
+    from . import fit as FT
+    import copy
+    s0 = copy.deepcopy(st.settings(name))
+    FT.fit_placement(st, name); plain = copy.deepcopy(st.settings(name)); q0 = quality(st, name)
+    st.save_settings(name, s0); apply(st, name, ratio); FT.fit_placement(st, name); q1 = quality(st, name)
+    if q0 > q1:
+        st.save_settings(name, plain); return False
+    return True

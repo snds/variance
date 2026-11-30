@@ -64,6 +64,13 @@ breaks one, each part's rules are tried alone, and kept only if they break
 nothing. With the guard, Lucide's breaks went from 21 to 0 and every fix
 stayed.
 
+**Against a drawing, the drawing decides.** A rule's ratio is the set's
+median, and one designer sometimes closes a gap the median keeps open. So
+where an icon has the designer's own thin and bold, Fit to reference runs
+with the rules and without them, and the icon keeps whichever lands closer
+(`rules.apply_with_fit`). On Phosphor this cut the icons the rules broke from
+26 to 10, with every fix kept.
+
 ## Alternates: when the parts must change
 
 A variable font's masters must share every point. So a rule that removes a
@@ -125,7 +132,9 @@ WORST_TABLE
 
 Clean at every weight, before and after the rules, on the same 1000 icons
 per set as research 11. Material and Phosphor are scored with Fit to
-reference in both columns.
+reference in both columns. For those two, the after column is the full sweep with
+the guarded rules, then the icons whose result changed run again with
+`apply_with_fit`.
 
 SWEEP_TABLE
 

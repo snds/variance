@@ -81,5 +81,21 @@ class Rules(unittest.TestCase):
         self.assertIn("bars.alt", f.getGlyphOrder())
         self.assertIn("rvrn", [fr.FeatureTag for fr in f["GSUB"].table.FeatureList.FeatureRecord])
 
+class RulesAgainstDrawing(unittest.TestCase):
+    def test_never_worse_than_fit_alone(self):
+        # the designer's bold merges the pair; with a drawing, the rules may stay only if they don't lose to Fit alone
+        tmp = tempfile.mkdtemp()
+        try:
+            st = P.Set.create(os.path.join(tmp, "set"), "Drawn")
+            st.add_icon("pair.svg", ICONS["pair"])
+            st.add_reference("pair", 700, STROKE.replace('stroke-width="2"', 'stroke-width="3.2"') + '<path d="M5 9h14"/><path d="M5 12h14"/></svg>')
+            F.fit_placement(st, "pair"); plain = RU.quality(st, "pair")
+            st.save_settings("pair", {})
+            kept = RU.apply_with_fit(st, "pair")
+            self.assertGreaterEqual(RU.quality(st, "pair"), plain)
+            tags = [e.get("by") for segs in st.settings("pair").get("sides", {}).values() for e in segs.values()]
+            self.assertEqual(kept, any(str(t).startswith("rule:") for t in tags))
+        finally: shutil.rmtree(tmp)
+
 if __name__ == "__main__":
     unittest.main()

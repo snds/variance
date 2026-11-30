@@ -88,12 +88,16 @@ def score_icon(st, name, tests):
 def _job(a):
     root, name, tests, rules, fit, sid = a
     st = P.Set(root)
-    if rules:
+    if rules and fit and st.references(name):
         from variance import rules as RU
-        RU.apply(st, name)
-    if fit and st.references(name):
-        from variance import fit as FT
-        FT.fit_placement(st, name)
+        RU.apply_with_fit(st, name)              # rules only where they help against the drawing
+    else:
+        if rules:
+            from variance import rules as RU
+            RU.apply(st, name)
+        if fit and st.references(name):
+            from variance import fit as FT
+            FT.fit_placement(st, name)
     if rules and fit and st.references(name):
         # structure: an alternate past a weight where the designer's drawing
         # has different parts (alternates.py)
