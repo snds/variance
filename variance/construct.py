@@ -318,10 +318,47 @@ def _trim(side, z, at_end):
         if not i: break
         side[k] = e
 
-def piece_ring(psegs, left, right, cap, join, cut0, cut1, ext, z, src=None):
+def _round_back(side_l, side_r, p0, t, wl, wr, z, at_end):
+    """Turn a flat cut end into a round one that still just meets the gap.
+    p0 is where the centre-line enters the zone. The end's centre moves back
+    along the line until a half circle of the line's width clears the zone;
+    side points past the new end fold onto it."""
+    if z.half is not None:
+        (hx, hy), (nx, ny) = z.half
+        if abs((p0[0] - hx) * nx + (p0[1] - hy) * ny) < 2.0:
+            return False                      # cut by the one-sided zone's own edge: under the cutter's ink
+    sg = 1 if at_end else -1; r = (wl + wr) / 2
+    ang = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    ring = np.column_stack([np.cos(ang), np.sin(ang)]) * r
+    def clear(b):
+        c = (p0[0] - sg * t[0] * b, p0[1] - sg * t[1] * b)
+        return not z.inside(ring + np.asarray(c)).any()
+    lo, hi = 0.0, 4.0 * r
+    if not clear(hi): return False            # the end runs along the cutter (under it): leave it flat
+    for _ in range(18):
+        m = (lo + hi) / 2
+        if clear(m): hi = m
+        else: lo = m
+    back = hi; c = (p0[0] - sg * t[0] * back, p0[1] - sg * t[1] * back)
+    n = geom.left_of(t)
+    na, nb = (c[0] + n[0] * wl, c[1] + n[1] * wl), (c[0] - n[0] * wr, c[1] - n[1] * wr)
+    for side, q in ((side_l, na), (side_r, nb)):
+        idx = range(len(side) - 1, -1, -1) if at_end else range(len(side))
+        for k in idx:
+            ahead = ((side[k][0] - c[0]) * t[0] + (side[k][1] - c[1]) * t[1]) * sg >= -1e-9
+            if ahead and math.dist(side[k], c) <= back + 2 * r: side[k] = q
+            else: break
+        if at_end: side[-1] = q
+        else: side[0] = q
+    return True
+
+
+def piece_ring(psegs, left, right, cap, join, cut0, cut1, ext, z, src=None, round_cut=False):
     """Outline of one piece of a cut stroke. A cut end is flat, with each
-    corner slid along the stroke to the zone's edge; an original end keeps
-    the part's cap and end setting (ext = (start, end))."""
+    corner slid along the stroke to the zone's edge; with `round_cut` it is a
+    round cap whose tip meets the zone instead (how Tabler draws its "-off"
+    icons). An original end keeps the part's cap and end setting
+    (ext = (start, end))."""
     L = geom.offset_side(psegs, False, left, "left", join, like=src)
     R = geom.offset_side(psegs, False, right, "right", join, like=src)
     t0 = geom.tangent(psegs[0], 0.0); t1 = geom.tangent(psegs[-1], 1.0)
@@ -333,12 +370,14 @@ def piece_ring(psegs, left, right, cap, join, cut0, cut1, ext, z, src=None):
         L[-1] = slide(L[-1], t1, z, True); R[-1] = slide(R[-1], t1, z, True); ce, xe = "butt", 0.0
         L[-1], R[-1] = _onto_edge(L[-1], R[-1], z)
         _trim(L, z, True); _trim(R, z, True)
+        if round_cut and _round_back(L, R, psegs[-1][3], t1, left(n), right(n), z, True): ce = "round"
     else:
         ce = cap; xe = extent(cap, (left(n) + right(n)) / 2, ext[1])
     if cut0:
         L[0] = slide(L[0], t0, z, False); R[0] = slide(R[0], t0, z, False); cs, xs = "butt", 0.0
         L[0], R[0] = _onto_edge(L[0], R[0], z)
         _trim(L, z, False); _trim(R, z, False)
+        if round_cut and _round_back(L, R, psegs[0][0], t0, left(0), right(0), z, False): cs = "round"
     else:
         cs = cap; xs = extent(cap, (left(0) + right(0)) / 2, ext[0])
     if xe < 0:

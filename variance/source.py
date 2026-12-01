@@ -6,7 +6,8 @@ A source is a list of parts, bottom to top. Each part is one layer:
   {"id": "dot", "kind": "solid", "d": "<filled shape>", "role": {}}
 
 Layer-name grammar (research 02), read from the element's id:
-  "<name> [solid] [knockout] [cut gap=<px>] [hidden] [open]"
+  "<name> [solid] [knockout] [cut gap=<px> [side=left|right] [round]] [hidden] [open]"
+  (`round`: the ends a cut makes are round, not flat)
 
 The source file Variance writes is a plain SVG (960 x 960, y down) with live
 strokes, so it opens in any editor and reads the same back.
@@ -51,7 +52,7 @@ def parse_role(name):
     if not words: return "", {}
     role = {}
     for w in words[1:]:
-        if w in ("solid", "knockout", "hidden", "open"): role[w] = True
+        if w in ("solid", "knockout", "hidden", "open", "round"): role[w] = True
         elif w == "cut": role["cut"] = role.get("cut", 0.0)
         elif w.startswith("gap="): role["cut"] = _num(w[4:]) * EM / 24
         elif w.startswith("side="): role["side"] = w[5:]
@@ -64,6 +65,7 @@ def role_words(role):
     if "cut" in role:
         out.append("cut"); out.append(f"gap={role['cut'] * 24 / EM:g}")
     if role.get("side"): out.append(f"side={role['side']}")
+    if role.get("round"): out.append("round")
     if role.get("hidden"): out.append("hidden")
     if role.get("open"): out.append("open")
     return out

@@ -27,6 +27,7 @@ Research phase, with a first working app. See [docs/research](docs/research/) an
 | [10 · Knockouts, cuts, and outlined art](docs/research/10-knockouts-cuts-and-outlined-art.md) | The FILL knockout rule, cuts and knockout strokes, and filled art that keeps its holes. |
 | [11 · Scoreboard: 1000 icons per set](docs/research/11-scoreboard-1000-per-set.md) | What "match" means, per-set scores for Lucide, Tabler, Heroicons, Phosphor and Material, Fit to reference, and what can't reach 99%. |
 | [12 · Rules for breaking weights](docs/research/12-rules-for-breaking-weights.md) | What designers do where parts collide at thin and bold, three rules that redraw those spots as source settings, alternate glyphs past a weight, and before/after on the worst 40 and on 1000 icons per set. |
+| [13 · Rebuilding from intent](docs/research/13-rebuilding-from-intent.md) | Undoing an expanded slash (Tabler "-off": whole lines plus a one-sided cut with round ends), and why centre lines with one pen don't help outlined sets. |
 
 ## App
 

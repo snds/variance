@@ -103,6 +103,11 @@ class Set:
         write_if_changed(self._p("icons", name, "settings.json"), dump(st))
         self._icons.pop(name, None)
 
+    def save_source(self, name, parts):
+        """Replace an icon's source with these parts (a rebuild of the same drawing)."""
+        write_if_changed(self._p("icons", name, "source.svg"), S.write_svg(parts))
+        self._icons.pop(name, None)
+
     def source_text(self, name):
         return open(self._p("icons", name, "source.svg")).read()
 
