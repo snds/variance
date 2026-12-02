@@ -476,7 +476,8 @@ class Icon:
             e = self.ends(part, ci, w)[0]
             ring = K.piece_ring(ps, lambda k: sd[k][0], lambda k: sd[k][1], cap, join,
                                 pc["cut0"], pc["cut1"], (0.0 if pc["cut0"] else e[0], 0.0 if pc["cut1"] else e[1]), z,
-                                src=[segs[i] for i in pc["span"]])
+                                src=[segs[i] for i in pc["span"]],
+                                round_cut=bool((next(q for q in self.parts if q["id"] == cut["cutter"]).get("role") or {}).get("round")))
             out.append((ring, {"part": part["id"], "ci": ci, "role": "ink", "piece": j}))
         return out
 

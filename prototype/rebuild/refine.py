@@ -133,6 +133,13 @@ def to_d(prims, closed):
         if pr[0] == "L": out.append(f"L{e[0]:.2f} {e[1]:.2f}")
         else:
             sweep = pr[4] - pr[3]
-            out.append(f"A{pr[2]:.2f} {pr[2]:.2f} 0 {int(abs(sweep) > math.pi)} {int(sweep > 0)} {e[0]:.2f} {e[1]:.2f}")
+            if abs(sweep) > math.pi * 0.9:
+                # a whole ring (or near) as one arc ends where it starts, and SVG
+                # draws nothing: go via the midpoint, two arcs under 180 deg each
+                am = (pr[3] + pr[4]) / 2; m = (pr[1][0] + pr[2] * math.cos(am), pr[1][1] + pr[2] * math.sin(am))
+                out.append(f"A{pr[2]:.2f} {pr[2]:.2f} 0 0 {int(sweep > 0)} {m[0]:.2f} {m[1]:.2f}")
+                out.append(f"A{pr[2]:.2f} {pr[2]:.2f} 0 0 {int(sweep > 0)} {e[0]:.2f} {e[1]:.2f}")
+            else:
+                out.append(f"A{pr[2]:.2f} {pr[2]:.2f} 0 {int(abs(sweep) > math.pi)} {int(sweep > 0)} {e[0]:.2f} {e[1]:.2f}")
     if closed: out.append("Z")
     return " ".join(out)
